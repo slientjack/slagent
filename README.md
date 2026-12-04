@@ -14,6 +14,7 @@
 | ---- | ---- |
 | 工作区管理 | 绑定本地目录作为 Agent 操作范围；创建 / 切换 / 删除（右键菜单，二次确认） |
 | 对话 | 按工作区独立持久化历史；气泡样式区分用户/AI；AI 回复 Markdown 渲染（代码块高亮+复制、链接点击、表格）；工具调用记录可折叠查看；加载与错误态 |
+| 语音对话 | 点击麦克风录音→本地 STT 转文字自动发送；AI 回复本地 TTS 自动朗读（可开关/随时停止） |
 | Agent 工具 | 文件读写/编辑/删除/重命名/移动/列目录、白名单终端命令、HTTP 请求 |
 | 安全 | 默认文件操作限定工作区、终端命令白名单；越界操作弹窗授权（单次 / 本轮 / 自动 / 拒绝）；API Key 加密存储 |
 | 设置 | Deepseek API Key（密码框）、模型选择（预留扩展）、温度滑块、上下文长度 |
@@ -28,12 +29,13 @@
 ├── python_backend/       # Python 后端（FastAPI + LangChain Agent，含详细中文注释）
 │   ├── main.py           # 入口（--port 可固定端口调试）
 │   ├── agent/            # Agent 执行器 + 中文提示词模板
-│   ├── models/           # 模型 Provider 注册表（deepseek 已实现，可扩展）
+│   ├── audio/            # 语音引擎（STT/TTS，sherpa-onnx 本地推理）
+│   ├── models/           # STT/TTS 模型文件（不进 Git；README 见目录内说明）
 │   ├── tools/            # 工具集（文件 / 终端 / 网络 + 安全机制）
-│   ├── api/              # 路由（chat / workspace / settings）
+│   ├── api/              # 路由（chat / workspace / settings / permissions / voice）
 │   └── schemas/          # Pydantic 请求/响应模型
 ├── scripts/              # 打包脚本（build_macos.sh / build_windows.ps1）
-└── macos/ windows/       # 平台工程（已配置网络权限等 entitlements）
+└── macos/ windows/       # 平台工程（已配置网络/麦克风权限声明）
 ```
 
 ## 本地开发
@@ -125,6 +127,24 @@ Windows 为 `%APPDATA%\AIAgentApp`；可用环境变量 `AGENT_DATA_DIR` 覆盖�
 | POST | `/api/chat/clear` | 清空对话 |
 | GET | `/api/permissions/pending?workspace_id=` | 待用户决策的越界授权请求 |
 | POST | `/api/permissions/respond` | 提交授权决策（allow_once / allow_session / allow_always / deny） |
+| POST | `/api/voice/stt` | 语音识别：multipart 上传 16k/mono WAV → `{"text": "..."}` |
+| POST | `/api/voice/tts` | 语音合成：`{"text": "..."}` → `audio/wav` 二进制 |
+
+## 语音对话（本地 STT + TTS）
+
+全离线语音链路（[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)，CPU 推理，音频不外发）：
+
+- **STT**：`models/stt/` 内置 SenseVoice int8（中/英/日/韩/粤，含数字规整）。
+  也兼容 Zipformer 布局（encoder/decoder/joiner + tokens.txt）。
+- **TTS**：`models/tts/` 内置 vits-melo-tts-zh_en（中英混合音色）。
+- **交互**：点击麦克风开始录音 → 再点结束 → 识别文字自动发送（走与键盘输入
+  完全相同的链路，权限卡/停止按钮一致）→ AI 回复自动朗读（顶栏喇叭开关，
+  朗读中可随时停止）。朗读前自动剥离 Markdown 代码块等噪音。
+- 模型目录可用环境变量 `AGENT_MODELS_DIR` 重定向；模型缺失时语音端点返回
+  503，文字聊天不受影响。
+
+模型文件不进 Git 版本库（见 `python_backend/models/` 目录说明），首次搭建开发
+环境时需手动放置或从上游下载（GitHub 直连不畅时可使用 hf-mirror.com 镜像）。
 
 ## 越界操作授权机制
 

@@ -55,13 +55,20 @@ class MessageList extends StatelessWidget {
         itemCount: itemCount,
         itemBuilder: (context, index) {
           if (isLoading && index == 0) {
-            return const Align(
-              alignment: Alignment.centerLeft,
-              child: Padding(
-                padding: EdgeInsets.symmetric(vertical: 8, horizontal: 16),
-                child: LoadingIndicator(label: '思考中…'),
-              ),
-            );
+            // 尚未开始输出：通用 loading
+            if (!controller.isStreaming.value) {
+              return const Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+                  child: LoadingIndicator(label: '思考中…'),
+                ),
+              );
+            }
+            // 已开始流式输出：展示推理模型的思考片段（灰色，不入历史）
+            final thinking = controller.streamingThinking.value;
+            if (thinking.isEmpty) return const SizedBox.shrink();
+            return _ThinkingView(text: thinking);
           }
           // 消息按时间正序存储，reverse 列表需倒序取（最新在 index 0）
           final msgIndex =
@@ -74,5 +81,61 @@ class MessageList extends StatelessWidget {
         },
       );
     });
+  }
+}
+
+/// 流式思考视图：推理模型（如 r1）的思考片段实时展示（灰色折叠区）
+class _ThinkingView extends StatelessWidget {
+  const _ThinkingView({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    // 只展示末尾内容，避免长思考把列表撑爆
+    final tail = text.length > 600 ? '…${text.substring(text.length - 600)}' : text;
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Container(
+        margin: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
+        padding: const EdgeInsets.all(12),
+        constraints: const BoxConstraints(maxWidth: 480),
+        decoration: BoxDecoration(
+          color: colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.psychology_alt_outlined,
+                    size: 14, color: colorScheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Text(
+                  '思考中',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              tail,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                    fontStyle: FontStyle.italic,
+                  ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

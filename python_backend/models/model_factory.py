@@ -17,11 +17,13 @@ from typing import Any
 
 from models.base_model import BaseModelProvider
 from models.deepseek_model import DeepseekProvider
+from models.ollama_model import OllamaProvider
 
 # 注册表：模型 id -> Provider 实例。
 # Provider 无状态，实例可安全复用（线程安全）。
 _REGISTRY: dict[str, BaseModelProvider] = {
     "deepseek": DeepseekProvider(),
+    "ollama": OllamaProvider(),
 }
 
 

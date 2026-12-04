@@ -53,3 +53,7 @@ python_backend/*.spec.bak
 
 # 打包输出（.dmg 等）
 /dist/
+
+# 语音模型文件（数百 MB，不进版本库；来源见 python_backend/models/README.md）
+python_backend/models/stt/
+python_backend/models/tts/

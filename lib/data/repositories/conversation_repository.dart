@@ -62,6 +62,37 @@ class ConversationRepository extends GetxService {
     );
   }
 
+  /// 流式发送消息：SSE 逐事件回调 [onEvent]
+  ///
+  /// 事件类型：thinking / token / tool_start / tool_result / done / error。
+  Future<void> streamMessage({
+    required String message,
+    required String workspaceId,
+    required void Function(Map<String, dynamic> event) onEvent,
+    double? temperature,
+    int? maxContextLength,
+    RequestHandle? handle,
+  }) async {
+    final body = <String, dynamic>{
+      'message': message,
+      'workspace_id': workspaceId,
+    };
+    final settings = <String, dynamic>{};
+    if (temperature != null) settings['temperature'] = temperature;
+    if (maxContextLength != null) {
+      settings['max_context_length'] = maxContextLength;
+    }
+    if (settings.isNotEmpty) body['settings'] = settings;
+
+    await _backend.postStreamEvents(
+      ApiConstants.chatStream,
+      body: body,
+      onEvent: onEvent,
+      handle: handle,
+      timeout: ApiConstants.chatTimeout,
+    );
+  }
+
   /// 发送聊天请求（应用长超时）
   Future<Map<String, dynamic>> _postChat(
     Map<String, dynamic> body,

@@ -25,6 +25,9 @@ class SettingsModel {
     required this.temperature,
     required this.maxContextLength,
     required this.apiKeyConfigured,
+    this.ollamaBaseUrl = 'http://127.0.0.1:11434',
+    this.ollamaModel = 'qwen3:4b',
+    this.ollamaReasoning = false,
     this.availableModels = const [],
   });
 
@@ -39,6 +42,15 @@ class SettingsModel {
 
   /// 是否已配置 API Key
   final bool apiKeyConfigured;
+
+  /// Ollama 本地服务地址（model == "ollama" 时生效）
+  final String ollamaBaseUrl;
+
+  /// Ollama 模型名（如 "qwen3:4b"）
+  final String ollamaModel;
+
+  /// 深度思考开关（推理模型生成思考 token 极耗时，默认关闭）
+  final bool ollamaReasoning;
 
   /// 可选模型列表
   final List<AvailableModel> availableModels;
@@ -63,6 +75,10 @@ class SettingsModel {
           int.tryParse(settings['max_context_length']?.toString() ?? '') ??
               4096,
       apiKeyConfigured: settings['api_key_configured'] == true,
+      ollamaBaseUrl: settings['ollama_base_url']?.toString() ??
+          'http://127.0.0.1:11434',
+      ollamaModel: settings['ollama_model']?.toString() ?? 'qwen3:4b',
+      ollamaReasoning: settings['ollama_reasoning'] == true,
       availableModels: models,
     );
   }
@@ -86,6 +102,9 @@ class SettingsModel {
     double? temperature,
     int? maxContextLength,
     bool? apiKeyConfigured,
+    String? ollamaBaseUrl,
+    String? ollamaModel,
+    bool? ollamaReasoning,
     List<AvailableModel>? availableModels,
   }) {
     return SettingsModel(
@@ -93,6 +112,9 @@ class SettingsModel {
       temperature: temperature ?? this.temperature,
       maxContextLength: maxContextLength ?? this.maxContextLength,
       apiKeyConfigured: apiKeyConfigured ?? this.apiKeyConfigured,
+      ollamaBaseUrl: ollamaBaseUrl ?? this.ollamaBaseUrl,
+      ollamaModel: ollamaModel ?? this.ollamaModel,
+      ollamaReasoning: ollamaReasoning ?? this.ollamaReasoning,
       availableModels: availableModels ?? this.availableModels,
     );
   }

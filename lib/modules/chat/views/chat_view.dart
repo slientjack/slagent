@@ -4,11 +4,12 @@ import 'package:get/get.dart';
 import '../../../../data/models/workspace_model.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/permission_controller.dart';
+import '../controllers/voice_controller.dart';
 import '../widgets/message_input.dart';
 import '../widgets/message_list.dart';
 import '../widgets/permission_card.dart';
 
-/// 聊天视图：消息列表 + 输入区
+/// 聊天视图：消息列表 + 输入区（含语音）
 class ChatView extends StatelessWidget {
   ChatView({super.key, required this.workspace});
 
@@ -20,6 +21,9 @@ class ChatView extends StatelessWidget {
   /// 权限请求控制器（授权卡片数据源）
   final PermissionController permissionController =
       Get.find<PermissionController>();
+
+  /// 语音控制器（录音/朗读）
+  final VoiceController voiceController = Get.find<VoiceController>();
 
   @override
   Widget build(BuildContext context) {
@@ -60,6 +64,25 @@ class ChatView extends StatelessWidget {
                   ],
                 ),
               ),
+              // 朗读开关：开启后 AI 回复自动语音播报
+              Obx(() => IconButton(
+                    tooltip: voiceController.autoSpeak.value
+                        ? '自动朗读已开启，点击关闭'
+                        : '开启语音模式：AI 回复自动朗读',
+                    icon: Icon(
+                      voiceController.autoSpeak.value
+                          ? Icons.volume_up_rounded
+                          : Icons.volume_off_outlined,
+                    ),
+                    onPressed: () {
+                      voiceController.autoSpeak.toggle();
+                      // 关闭朗读时若正在播放，立即停止
+                      if (!voiceController.autoSpeak.value &&
+                          voiceController.isSpeaking.value) {
+                        voiceController.stopSpeaking();
+                      }
+                    },
+                  )),
               IconButton(
                 tooltip: '清空会话',
                 icon: const Icon(Icons.cleaning_services_outlined),
@@ -70,6 +93,15 @@ class ChatView extends StatelessWidget {
         ),
         // 消息列表
         Expanded(child: MessageList(controller: controller)),
+        // 朗读进行中小条（TTS 播放中显示，可停止）
+        Obx(() {
+          if (!voiceController.isSpeaking.value) {
+            return const SizedBox.shrink();
+          }
+          return _SpeakingBar(
+            onStop: voiceController.stopSpeaking,
+          );
+        }),
         // 授权卡片：AI 越界操作时内联出现在"思考中…"下方、输入框上方
         Obx(() {
           final request = permissionController.currentRequest.value;
@@ -79,12 +111,17 @@ class ChatView extends StatelessWidget {
             onDecision: permissionController.submit,
           );
         }),
-        // 输入区（思考中按钮切换为停止）
+        // 输入区（思考中按钮切换为停止；麦克风支持语音输入）
         Obx(() => MessageInput(
               onSend: controller.send,
               isEnabled: !controller.isLoading.value,
               isThinking: controller.isLoading.value,
               onStop: controller.stop,
+              isRecording: voiceController.isRecording.value,
+              isTranscribing: voiceController.isTranscribing.value,
+              onMicTap: voiceController.isRecording.value
+                  ? voiceController.stopAndSend
+                  : voiceController.startRecording,
             )),
       ],
     );
@@ -108,6 +145,46 @@ class ChatView extends StatelessWidget {
               controller.clear();
             },
             child: const Text('清空'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 朗读进行中小条：播报动画 + 停止按钮（Flat 风格内联条）
+class _SpeakingBar extends StatelessWidget {
+  const _SpeakingBar({required this.onStop});
+
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: colorScheme.outlineVariant),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.graphic_eq_rounded,
+              size: 16, color: colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '正在朗读 AI 回复…',
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ),
+          TextButton(
+            onPressed: onStop,
+            child: const Text('停止朗读'),
           ),
         ],
       ),

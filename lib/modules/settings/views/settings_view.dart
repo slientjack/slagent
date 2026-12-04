@@ -54,6 +54,14 @@ class _SettingsForm extends StatefulWidget {
 class _SettingsFormState extends State<_SettingsForm> {
   final TextEditingController _apiKeyController = TextEditingController();
 
+  final TextEditingController _ollamaBaseUrlController =
+      TextEditingController();
+
+  final TextEditingController _ollamaModelController = TextEditingController();
+
+  /// 深度思考开关（本地状态，保存时提交）
+  late bool _ollamaReasoning;
+
   final RxBool _obscureApiKey = true.obs;
 
   late String? _selectedModel;
@@ -61,6 +69,9 @@ class _SettingsFormState extends State<_SettingsForm> {
   late double _temperature;
 
   late int _maxContextLength;
+
+  /// Ollama 模型列表拉取错误提示（null 表示最近一次成功或未拉取）
+  String? _ollamaError;
 
   String? _saveError;
 
@@ -71,23 +82,51 @@ class _SettingsFormState extends State<_SettingsForm> {
     _selectedModel = s.model;
     _temperature = s.temperature;
     _maxContextLength = s.maxContextLength;
+    _ollamaBaseUrlController.text = s.ollamaBaseUrl;
+    _ollamaModelController.text = s.ollamaModel;
+    _ollamaReasoning = s.ollamaReasoning;
+    // 当前已是 Ollama 时，进入页面自动拉取一次本机模型列表
+    if (s.model == 'ollama') {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _loadOllamaModels());
+    }
   }
 
   @override
   void dispose() {
     _apiKeyController.dispose();
+    _ollamaBaseUrlController.dispose();
+    _ollamaModelController.dispose();
     super.dispose();
+  }
+
+  /// 拉取本机 Ollama 模型列表（以输入框中的地址为准）
+  Future<void> _loadOllamaModels() async {
+    final error = await widget.controller.fetchOllamaModels(
+      baseUrl: _ollamaBaseUrlController.text,
+    );
+    if (!mounted) return;
+    setState(() => _ollamaError = error);
+    // 拉取成功且当前模型名为空时，自动选中第一个
+    if (error == null &&
+        _ollamaModelController.text.trim().isEmpty &&
+        widget.controller.ollamaModels.isNotEmpty) {
+      _ollamaModelController.text = widget.controller.ollamaModels.first;
+    }
   }
 
   /// 保存设置
   Future<void> _save() async {
+    final isOllama = _selectedModel == 'ollama';
     final error = await widget.controller.saveSettings(
-      apiKey: _apiKeyController.text.trim().isEmpty
+      apiKey: isOllama ? null : _apiKeyController.text.trim().isEmpty
           ? null
           : _apiKeyController.text.trim(),
       model: _selectedModel,
       temperature: _temperature,
       maxContextLength: _maxContextLength,
+      ollamaBaseUrl: isOllama ? _ollamaBaseUrlController.text : null,
+      ollamaModel: isOllama ? _ollamaModelController.text : null,
+      ollamaReasoning: isOllama ? _ollamaReasoning : null,
     );
     if (!mounted) return;
     if (error == null) {
@@ -113,44 +152,67 @@ class _SettingsFormState extends State<_SettingsForm> {
         child: ListView(
           shrinkWrap: true,
           children: [
-            // 分组一：API Key
-            _groupCard(
-              context,
-              icon: Icons.key_rounded,
-              title: 'API Key',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    settings.apiKeyConfigured
-                        ? '已配置，留空则保持不变'
-                        : '尚未配置，请输入模型服务 API Key',
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: settings.apiKeyConfigured
-                              ? colorScheme.onSurfaceVariant
-                              : colorScheme.error,
-                        ),
-                  ),
-                  const SizedBox(height: 8),
-                  Obx(() => TextField(
-                        controller: _apiKeyController,
-                        obscureText: _obscureApiKey.value,
-                        decoration: InputDecoration(
-                          hintText: 'sk-...',
-                          suffixIcon: IconButton(
-                            tooltip: _obscureApiKey.value ? '显示' : '隐藏',
-                            icon: Icon(
-                              _obscureApiKey.value
-                                  ? Icons.visibility_outlined
-                                  : Icons.visibility_off_outlined,
-                            ),
-                            onPressed: () => _obscureApiKey.toggle(),
+            // 分组一：API Key（Ollama 本地模型无需 Key，显示提示条）
+            if (_selectedModel == 'ollama')
+              _groupCard(
+                context,
+                icon: Icons.computer_rounded,
+                title: '本地模型',
+                child: Row(
+                  children: [
+                    Icon(Icons.check_circle_outline,
+                        size: 16, color: colorScheme.primary),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '使用本机 Ollama 模型，无需配置 API Key，数据不出本机',
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodySmall
+                            ?.copyWith(color: colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            else
+              _groupCard(
+                context,
+                icon: Icons.key_rounded,
+                title: 'API Key',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      settings.apiKeyConfigured
+                          ? '已配置，留空则保持不变'
+                          : '尚未配置，请输入模型服务 API Key',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                            color: settings.apiKeyConfigured
+                                ? colorScheme.onSurfaceVariant
+                                : colorScheme.error,
                           ),
-                        ),
-                      )),
-                ],
+                    ),
+                    const SizedBox(height: 8),
+                    Obx(() => TextField(
+                          controller: _apiKeyController,
+                          obscureText: _obscureApiKey.value,
+                          decoration: InputDecoration(
+                            hintText: 'sk-...',
+                            suffixIcon: IconButton(
+                              tooltip: _obscureApiKey.value ? '显示' : '隐藏',
+                              icon: Icon(
+                                _obscureApiKey.value
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                              ),
+                              onPressed: () => _obscureApiKey.toggle(),
+                            ),
+                          ),
+                        )),
+                  ],
+                ),
               ),
-            ),
             const SizedBox(height: 16),
 
             // 分组二：模型与生成参数
@@ -163,16 +225,109 @@ class _SettingsFormState extends State<_SettingsForm> {
                 children: [
                   DropdownButtonFormField<String>(
                     initialValue: _selectedModel,
-                    decoration:
-                        const InputDecoration(labelText: '模型'),
+                    decoration: const InputDecoration(labelText: '模型'),
                     items: models
                         .map((m) => DropdownMenuItem(
                               value: m.id,
                               child: Text(m.name),
                             ))
                         .toList(),
-                    onChanged: (v) => setState(() => _selectedModel = v),
+                    onChanged: (v) {
+                      setState(() => _selectedModel = v);
+                      // 切到 Ollama 时自动探测本机服务与模型列表
+                      if (v == 'ollama') _loadOllamaModels();
+                    },
                   ),
+                  // Ollama 专属配置：服务地址 + 模型名
+                  if (_selectedModel == 'ollama') ...[
+                    const SizedBox(height: 16),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _ollamaBaseUrlController,
+                            decoration: const InputDecoration(
+                              labelText: 'Ollama 服务地址',
+                              hintText: 'http://127.0.0.1:11434',
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Obx(() => OutlinedButton.icon(
+                                onPressed:
+                                    widget.controller.isLoadingOllamaModels.value
+                                        ? null
+                                        : _loadOllamaModels,
+                                icon: widget
+                                        .controller.isLoadingOllamaModels.value
+                                    ? const SizedBox(
+                                        width: 14,
+                                        height: 14,
+                                        child: CircularProgressIndicator(
+                                            strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.refresh, size: 16),
+                                label: const Text('加载模型'),
+                              )),
+                        ),
+                      ],
+                    ),
+                    if (_ollamaError != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        _ollamaError!,
+                        style: TextStyle(
+                            color: colorScheme.error, fontSize: 12),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    // 已拉取到模型列表时用下拉框，否则允许手动输入
+                    Obx(() => widget.controller.ollamaModels.isNotEmpty
+                        ? DropdownButtonFormField<String>(
+                            initialValue:
+                                widget.controller.ollamaModels.contains(
+                              _ollamaModelController.text.trim(),
+                            )
+                                    ? _ollamaModelController.text.trim()
+                                    : null,
+                            decoration: const InputDecoration(
+                              labelText: 'Ollama 模型',
+                            ),
+                            items: widget.controller.ollamaModels
+                                .map((m) => DropdownMenuItem(
+                                      value: m,
+                                      child: Text(m),
+                                    ))
+                                .toList(),
+                            onChanged: (v) => setState(
+                                () => _ollamaModelController.text = v ?? ''),
+                          )
+                        : TextField(
+                            controller: _ollamaModelController,
+                            decoration: const InputDecoration(
+                              labelText: 'Ollama 模型名',
+                              hintText: '如 qwen3:4b（ollama pull 后填写）',
+                            ),
+                          )),
+                  const SizedBox(height: 8),
+                  // 深度思考开关：推理模型（r1/qwen3）打开后思考 token 极耗时
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('深度思考'),
+                    subtitle: Text(
+                      _ollamaReasoning
+                          ? '开启：回答前先推理，质量更高但显著变慢'
+                          : '关闭：直接回答，速度快（推荐日常使用）',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    value: _ollamaReasoning,
+                    onChanged: (v) => setState(() => _ollamaReasoning = v),
+                  ),
+                  ],
                   const SizedBox(height: 16),
                   Text('温度（temperature）',
                       style: Theme.of(context)

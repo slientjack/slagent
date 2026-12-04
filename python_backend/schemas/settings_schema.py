@@ -34,7 +34,7 @@ class AvailableModel(BaseModel):
 class SettingsData(BaseModel):
     """应用设置（GET /api/settings 返回；不含 API Key 明文/密文）。"""
 
-    # 当前模型标识（如 "deepseek"）
+    # 当前模型标识（如 "deepseek" / "ollama"）
     model: str
     # 温度（0.0~2.0）
     temperature: float
@@ -42,6 +42,12 @@ class SettingsData(BaseModel):
     max_context_length: int
     # 是否已配置 API Key（只读派生标志，避免泄露密钥）
     api_key_configured: bool = False
+    # Ollama 本地服务地址（model == "ollama" 时生效）
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    # Ollama 模型名（如 "qwen3:4b"）
+    ollama_model: str = "qwen3:4b"
+    # 深度思考开关（推理模型生成思考 token 极耗时，默认关闭）
+    ollama_reasoning: bool = False
 
 
 class SettingsResponse(BaseModel):
@@ -49,6 +55,12 @@ class SettingsResponse(BaseModel):
 
     settings: SettingsData
     available_models: list[AvailableModel] = Field(default_factory=list)
+
+
+class OllamaModelsResponse(BaseModel):
+    """GET /api/settings/ollama/models 响应：本机 Ollama 已安装模型名列表。"""
+
+    models: list[str] = Field(default_factory=list)
 
 
 class SettingsUpdateRequest(BaseModel):
@@ -66,6 +78,12 @@ class SettingsUpdateRequest(BaseModel):
     temperature: float | None = None
     # 最大上下文长度（只允许 {2048,4096,8192,16384}）
     max_context_length: int | None = None
+    # Ollama 本地服务地址（http/https）
+    ollama_base_url: str | None = None
+    # Ollama 模型名（如 "qwen3:4b"）
+    ollama_model: str | None = None
+    # 深度思考开关
+    ollama_reasoning: bool | None = None
 
 
 def validate_update_request(request: SettingsUpdateRequest) -> str | None:
@@ -90,4 +108,10 @@ def validate_update_request(request: SettingsUpdateRequest) -> str | None:
         return f"max_context_length 只允许取值：{allowed}"
     if request.temperature is not None and not (TEMPERATURE_MIN <= request.temperature <= TEMPERATURE_MAX):
         return f"temperature 必须在 {TEMPERATURE_MIN} ~ {TEMPERATURE_MAX} 之间"
+    if request.ollama_base_url is not None:
+        url = request.ollama_base_url.strip()
+        if not url.startswith(("http://", "https://")):
+            return "ollama_base_url 必须以 http:// 或 https:// 开头"
+    if request.ollama_model is not None and not request.ollama_model.strip():
+        return "ollama_model 不能为空"
     return None

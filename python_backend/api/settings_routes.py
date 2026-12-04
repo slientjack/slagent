@@ -19,6 +19,7 @@ from config import ConfigManager
 from models.model_factory import ModelFactory
 from schemas.settings_schema import (
     AvailableModel,
+    OllamaModelsResponse,
     SettingsData,
     SettingsResponse,
     SettingsUpdateRequest,
@@ -51,6 +52,11 @@ def build_router(config_manager: ConfigManager) -> APIRouter:
             temperature=float(settings.get("temperature", 0.7)),
             max_context_length=int(settings.get("max_context_length", 4096)),
             api_key_configured=api_key_configured,
+            ollama_base_url=str(
+                settings.get("ollama_base_url") or "http://127.0.0.1:11434"
+            ),
+            ollama_model=str(settings.get("ollama_model") or "qwen3:4b"),
+            ollama_reasoning=bool(settings.get("ollama_reasoning", False)),
         )
         # 可用模型列表来自 ModelFactory 注册表（单一事实来源）
         models = [
@@ -84,6 +90,12 @@ def build_router(config_manager: ConfigManager) -> APIRouter:
             settings["temperature"] = request.temperature
         if request.max_context_length is not None:
             settings["max_context_length"] = request.max_context_length
+        if request.ollama_base_url is not None:
+            settings["ollama_base_url"] = request.ollama_base_url.strip()
+        if request.ollama_model is not None:
+            settings["ollama_model"] = request.ollama_model.strip()
+        if request.ollama_reasoning is not None:
+            settings["ollama_reasoning"] = request.ollama_reasoning
 
         config_manager.save_settings(settings)
         logger.info(
@@ -91,5 +103,49 @@ def build_router(config_manager: ConfigManager) -> APIRouter:
             settings.get("model"), settings.get("temperature"), settings.get("max_context_length"),
         )
         return StatusResponse()
+
+    @router.get("/ollama/models", response_model=OllamaModelsResponse)
+    def list_ollama_models(base_url: str | None = None) -> OllamaModelsResponse:
+        """拉取本机 Ollama 已安装的模型列表（同时充当连通性测试）。
+
+        Args:
+            base_url: 可选，临时指定服务地址（设置页保存前探测用）；
+                缺省时使用已保存的 ollama_base_url。
+
+        Returns:
+            模型名列表（如 ["qwen3:4b", "llama3.2:latest"]）。
+
+        Raises:
+            502：连接失败 / 超时 / 服务未运行（中文错误含排查建议）。
+        """
+        settings = config_manager.load_settings()
+        target = (base_url or settings.get("ollama_base_url")
+                  or "http://127.0.0.1:11434").strip().rstrip("/")
+
+        import httpx
+
+        try:
+            # 3 秒足够本机探测；不跟随系统代理（本地服务直连）
+            resp = httpx.get(f"{target}/api/tags", timeout=3.0, trust_env=False)
+            resp.raise_for_status()
+            data = resp.json()
+        except httpx.HTTPStatusError as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"Ollama 服务返回异常（HTTP {exc.response.status_code}）：{target}",
+            ) from exc
+        except (httpx.HTTPError, ValueError) as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"无法连接 Ollama 服务（{target}）。请确认：1) 已安装并运行 ollama serve；"
+                       f"2) 地址端口正确。原始错误：{exc}",
+            ) from exc
+
+        names = [
+            str(m.get("name"))
+            for m in data.get("models", [])
+            if isinstance(m, dict) and m.get("name")
+        ]
+        return OllamaModelsResponse(models=names)
 
     return router

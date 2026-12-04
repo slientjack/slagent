@@ -20,17 +20,34 @@ PyInstaller 打包配置。
 
 from PyInstaller.utils.hooks import collect_submodules
 
+# 语音模型目录打包进产物（stt/tts 两个子目录；不存在时打包仍可正常完成）
+import os
+from pathlib import Path
+
+_backend_root = Path(SPECPATH) if "SPECPATH" in globals() else Path(__file__).parent
+_models_dir = _backend_root / "models"
+_voice_datas = []
+for _sub in ("stt", "tts"):
+    _d = _models_dir / _sub
+    if _d.is_dir() and any(_d.iterdir()):
+        _voice_datas.append((str(_d), "models"))
+if not _voice_datas:
+    print("提示：python_backend/models/ 无语音模型，产物将不含语音能力")
+
 a = Analysis(
     ["main.py"],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=_voice_datas,
     hiddenimports=[
         # Agent 框架核心入口与其子模块（动态加载）
         "langchain.agents",
         *collect_submodules("langchain.agents"),
         # Deepseek 模型 SDK
         "langchain_deepseek",
+        # Ollama 本地模型 SDK
+        "langchain_ollama",
+        "ollama",
         # uvicorn 的动态插件体系：日志、事件循环、协议实现
         "uvicorn.logging",
         "uvicorn.loops.auto",
@@ -41,6 +58,9 @@ a = Analysis(
         "uvicorn.lifespan.on",
         # 加密库底层实现
         "cryptography.fernet",
+        # 语音引擎（路由通过 app.state 动态持有，静态分析可能漏收）
+        "sherpa_onnx",
+        "onnxruntime",
     ],
     hookspath=[],
     hooksconfig={},

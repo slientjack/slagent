@@ -28,5 +28,8 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<!-- 语音对话功能：麦克风录音用于语音识别（本地推理，不外发音频） -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>slagent 需要访问麦克风以录制语音并转为文字发送给 AI 助手，音频仅本地处理，不会上传。</string>
 </dict>
 </plist>

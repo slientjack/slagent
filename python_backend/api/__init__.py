@@ -14,7 +14,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from agent.agent_executor import AgentExecutor
-from api import chat_routes, permission_routes, settings_routes, workspace_routes
+from api import chat_routes, permission_routes, settings_routes, voice_routes, workspace_routes
+from audio.stt_engine import SttEngine
+from audio.tts_engine import TtsEngine
 from config import ConfigManager
 from tools.permission import PermissionManager
 
@@ -31,6 +33,9 @@ def create_app() -> FastAPI:
     permission_manager = PermissionManager(config_manager.data_dir)
     # Agent 执行器与权限管理器共享同一实例，工具才能发起授权请求
     agent_executor = AgentExecutor(config_manager, permission_manager)
+    # 语音引擎：懒加载，无模型时服务仍可正常提供文字聊天
+    stt_engine = SttEngine()
+    tts_engine = TtsEngine()
 
     app = FastAPI(
         title="本地 AI Agent 后端服务",
@@ -41,6 +46,8 @@ def create_app() -> FastAPI:
     app.state.config_manager = config_manager
     app.state.permission_manager = permission_manager
     app.state.agent_executor = agent_executor
+    app.state.stt_engine = stt_engine
+    app.state.tts_engine = tts_engine
 
     # CORS：桌面端本体不走浏览器（无 CORS 概念），此处放宽以便前端
     # 以 WebView / Web 调试模式访问；服务只绑定 127.0.0.1，风险可控。
@@ -57,10 +64,11 @@ def create_app() -> FastAPI:
         """健康检查端点：服务存活探测。"""
         return {"status": "ok"}
 
-    # ---- 领域路由：工作区 / 设置 / 对话 / 权限 ----
+    # ---- 领域路由：工作区 / 设置 / 对话 / 权限 / 语音 ----
     app.include_router(workspace_routes.build_router(config_manager, permission_manager))
     app.include_router(settings_routes.build_router(config_manager))
     app.include_router(chat_routes.build_router(config_manager, agent_executor, permission_manager))
     app.include_router(permission_routes.build_router(permission_manager))
+    app.include_router(voice_routes.build_router(stt_engine, tts_engine))
 
     return app

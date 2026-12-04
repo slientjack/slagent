@@ -28,6 +28,10 @@ dependencies:
   gpt_markdown: 1.2.1
   url_launcher: ^6.3.2
   highlight: ^0.7.0
+  # 麦克风录音（16k/mono WAV，语音识别输入）
+  record: ^6.2.1
+  # TTS 合成音频播放（WAV bytes）
+  just_audio: ^0.9.40
 
 dev_dependencies:
   flutter_test:

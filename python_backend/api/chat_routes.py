@@ -24,9 +24,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
 
 from agent.agent_executor import AgentExecutor
 from config import ConfigManager
+from models.model_factory import ModelFactory
 from schemas.chat_schema import (
     ChatClearRequest,
     ChatHistoryResponse,
@@ -164,8 +166,10 @@ def build_router(
         # ---- 1. 校验工作区存在 ----
         workspace = _get_workspace_or_404(request.workspace_id)
 
-        # ---- 2. 校验 API Key 已配置 ----
-        if not config_manager.get_decrypted_api_key():
+        # ---- 2. 校验 API Key 已配置（本地模型如 Ollama 无需 Key，跳过）----
+        settings = config_manager.load_settings()
+        provider = ModelFactory.get_provider(settings.get("model", "deepseek"))
+        if provider.requires_api_key and not config_manager.get_decrypted_api_key():
             raise HTTPException(status_code=400, detail="请先在设置中配置 Deepseek API Key")
 
         # ---- 3. 校验消息非空 ----
@@ -229,6 +233,86 @@ def build_router(
         return ChatSendResponse(
             response=reply_text,
             tool_calls=[ToolCallRecord(**tc) for tc in tool_call_records],
+        )
+
+    @router.post("/stream")
+    def stream_message(request: ChatSendRequest) -> StreamingResponse:
+        """流式发送消息（SSE）：逐 token 推送回复，工具调用实时上报。
+
+        事件流（text/event-stream，每条为 `data: {json}\\n\\n`）：
+        - thinking：推理模型思考片段；token：回复正文增量；
+        - tool_start / tool_result：工具调用开始与结果；
+        - done：{"reply", "tool_calls"} 权威全文（前端以此为准）；
+        - error：{"detail"} 执行失败（含中文说明）。
+        """
+        # ---- 与 send 相同的前置校验（在流开始前以 HTTP 错误码返回）----
+        workspace = _get_workspace_or_404(request.workspace_id)
+        settings = config_manager.load_settings()
+        provider = ModelFactory.get_provider(settings.get("model", "deepseek"))
+        if provider.requires_api_key and not config_manager.get_decrypted_api_key():
+            raise HTTPException(status_code=400, detail="请先在设置中配置 Deepseek API Key")
+        message = (request.message or "").strip()
+        if not message:
+            raise HTTPException(status_code=400, detail="消息内容不能为空")
+
+        conversation = _load_conversation(request.workspace_id)
+        history: list[dict[str, Any]] = list(conversation.get("messages", []))
+        user_record = {
+            "id": str(uuid.uuid4()),
+            "role": "user",
+            "content": message,
+            "timestamp": _now_iso(),
+            "tool_calls": [],
+        }
+        history.append(user_record)
+
+        effective_settings = dict(config_manager.load_settings())
+        if request.settings is not None:
+            if request.settings.temperature is not None:
+                effective_settings["temperature"] = request.settings.temperature
+            if request.settings.max_context_length is not None:
+                effective_settings["max_context_length"] = request.settings.max_context_length
+
+        def _event_gen():
+            """SSE 事件生成器：透传 AgentExecutor 事件，结束后持久化历史。"""
+            done_payload: dict[str, Any] | None = None
+            try:
+                for event in agent_executor.run_stream(
+                    history_messages=history[:-1],
+                    user_message=message,
+                    workspace_root=workspace.get("path", ""),
+                    settings=effective_settings,
+                    workspace_id=request.workspace_id,
+                ):
+                    if event.get("type") == "done":
+                        done_payload = event
+                    yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+            except Exception as exc:  # noqa: BLE001 —— 统一转 error 事件（含中文说明的 RuntimeError）
+                logger.error("Agent 流式执行失败：%s", exc)
+                yield "data: " + json.dumps(
+                    {"type": "error", "detail": str(exc)}, ensure_ascii=False
+                ) + "\n\n"
+                return
+
+            # ---- 正常结束：追加 assistant 消息并持久化（与 send 一致）----
+            if done_payload is not None:
+                assistant_record = {
+                    "id": str(uuid.uuid4()),
+                    "role": "assistant",
+                    "content": done_payload.get("reply", ""),
+                    "timestamp": _now_iso(),
+                    "tool_calls": done_payload.get("tool_calls", []),
+                }
+                history.append(assistant_record)
+                try:
+                    _save_conversation(request.workspace_id, history)
+                except OSError as exc:
+                    logger.error("对话历史持久化失败：%s", exc)
+
+        return StreamingResponse(
+            _event_gen(),
+            media_type="text/event-stream",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
 
     return router

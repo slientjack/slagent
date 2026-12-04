@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
-/// 多行消息输入框（1~6 行）+ 发送/停止按钮
-/// Enter 发送，Shift+Enter 换行；思考中按钮变为"停止"并可终止生成
+/// 多行消息输入框（1~6 行）+ 麦克风 + 发送/停止按钮
+/// Enter 发送，Shift+Enter 换行；思考中按钮变为"停止"并可终止生成；
+/// 点击麦克风开始录音，再点结束并识别发送
 class MessageInput extends StatefulWidget {
   const MessageInput({
     super.key,
@@ -11,6 +12,9 @@ class MessageInput extends StatefulWidget {
     this.isEnabled = true,
     this.isThinking = false,
     this.onStop,
+    this.isRecording = false,
+    this.isTranscribing = false,
+    this.onMicTap,
     this.hintText,
   });
 
@@ -25,6 +29,15 @@ class MessageInput extends StatefulWidget {
 
   /// 停止生成本次回复的回调（思考中点击按钮触发）
   final VoidCallback? onStop;
+
+  /// 正在录音（麦克风按钮变为红色停止态）
+  final bool isRecording;
+
+  /// 录音结束后正在识别（麦克风按钮显示转圈）
+  final bool isTranscribing;
+
+  /// 点击麦克风：录音中→结束识别发送；空闲→开始录音
+  final VoidCallback? onMicTap;
 
   /// 占位提示
   final String? hintText;
@@ -113,6 +126,14 @@ class _MessageInputState extends State<MessageInput> {
             ),
           ),
           const SizedBox(width: 8),
+          // 麦克风按钮：录音中红色停止态、识别中转圈、空闲可点击开始
+          _MicButton(
+            isRecording: widget.isRecording,
+            isTranscribing: widget.isTranscribing,
+            isDisabled: widget.isThinking,
+            onTap: widget.onMicTap,
+          ),
+          const SizedBox(width: 8),
           // 思考中显示"停止"按钮（终止本次生成），否则显示发送按钮
           Obx(() {
             // 无条件读取：Obx 要求回调内至少访问一个响应式变量
@@ -135,6 +156,68 @@ class _MessageInputState extends State<MessageInput> {
             );
           }),
         ],
+      ),
+    );
+  }
+}
+
+/// 麦克风按钮：空闲（麦克风图标）/ 录音中（红色方块，点击结束）/
+/// 识别中（转圈不可点）/ 思考中（禁用）
+class _MicButton extends StatelessWidget {
+  const _MicButton({
+    required this.isRecording,
+    required this.isTranscribing,
+    required this.isDisabled,
+    required this.onTap,
+  });
+
+  final bool isRecording;
+  final bool isTranscribing;
+  final bool isDisabled;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+
+    if (isTranscribing) {
+      // 识别中：小转圈，不可交互
+      return const Padding(
+        padding: EdgeInsets.all(12),
+        child: SizedBox(
+          width: 18,
+          height: 18,
+          child: CircularProgressIndicator(strokeWidth: 2),
+        ),
+      );
+    }
+
+    if (isRecording) {
+      // 录音中：红色方块图标，点击结束并识别发送
+      return IconButton.filled(
+        onPressed: onTap,
+        icon: const Icon(Icons.stop_rounded),
+        tooltip: '结束录音并发送',
+        style: IconButton.styleFrom(
+          backgroundColor: colorScheme.errorContainer,
+          foregroundColor: colorScheme.onErrorContainer,
+        ),
+      );
+    }
+
+    // 空闲：浅底 + 主色麦克风图标（与发送按钮形成主次区分）
+    return IconButton.filled(
+      onPressed: isDisabled ? null : onTap,
+      icon: Icon(
+        Icons.mic_rounded,
+        size: 20,
+        color: isDisabled
+            ? colorScheme.onSurfaceVariant.withValues(alpha: 0.5)
+            : colorScheme.onSurfaceVariant,
+      ),
+      tooltip: '点击开始语音输入',
+      style: IconButton.styleFrom(
+        backgroundColor: colorScheme.surfaceContainerHighest,
       ),
     );
   }

@@ -10,19 +10,25 @@ import '../../../../data/repositories/conversation_repository.dart';
 import '../../../../data/services/backend_service.dart';
 import '../../workspace/controllers/workspace_controller.dart';
 import 'permission_controller.dart';
+import 'voice_controller.dart';
 
 /// 聊天控制器：消息列表、发送（乐观更新）、停止生成、历史加载、清空
 class ChatController extends GetxController {
   ChatController({
     required ConversationRepository repository,
     required PermissionController permissionController,
+    required VoiceController voiceController,
   })  : _repository = repository,
-        _permissionController = permissionController;
+        _permissionController = permissionController,
+        _voiceController = voiceController;
 
   final ConversationRepository _repository;
 
   /// 权限请求轮询（发送期间负责展示授权卡片）
   final PermissionController _permissionController;
+
+  /// 语音控制器（自动朗读开关由它持有）
+  final VoiceController _voiceController;
 
   /// 当前发送请求的取消句柄（思考中时非空）
   RequestHandle? _activeHandle;
@@ -35,6 +41,12 @@ class ChatController extends GetxController {
 
   /// 是否正在等待 AI 回复（发送中）
   final RxBool isLoading = false.obs;
+
+  /// 是否已开始流式输出（首 token 已到达，气泡在逐步生长）
+  final RxBool isStreaming = false.obs;
+
+  /// 流式思考内容（推理模型的思考片段，灰色展示，不入历史）
+  final RxString streamingThinking = ''.obs;
 
   /// 历史加载中
   final RxBool isHistoryLoading = false.obs;
@@ -90,13 +102,16 @@ class ChatController extends GetxController {
     }
   }
 
-  /// 发送消息：乐观插入用户气泡 → 等待回复；失败插入错误气泡（可重试），不丢用户输入
+  /// 发送消息（流式）：乐观插入用户气泡 → SSE 逐 token 生长回复气泡；
+  /// 失败插入错误气泡（可重试）；主动停止保留已生成的部分
   Future<void> send(String text) async {
     final content = text.trim();
     final ws = Get.find<WorkspaceController>().currentWorkspace.value;
     if (content.isEmpty || ws == null || isLoading.value) return;
 
     isLoading.value = true;
+    isStreaming.value = false;
+    streamingThinking.value = '';
     errorMessage.value = null;
     _lastFailedInput.value = null;
     // 发送期间开始监听权限请求（工具越界时会要求用户授权）
@@ -110,23 +125,102 @@ class ChatController extends GetxController {
       timestamp: _nowTimestamp(),
     ));
 
+    // ---- 流式累积状态 ----
+    MessageModel? assistant; // 回复气泡（首 token 时创建）
+    final toolCalls = <ToolCallModel>[]; // 工具调用记录（实时生长）
+    var replyText = ''; // 正文累积
+    String? streamError; // 后端 error 事件内容
+
+    // 就地替换最后一条 assistant 气泡触发刷新
+    void refreshAssistant() {
+      if (assistant == null) return;
+      final idx = messages.length - 1;
+      messages[idx] = assistant!.copyWith(
+        content: replyText,
+        toolCalls: toolCalls.isEmpty ? null : List.of(toolCalls),
+      );
+    }
+
+    // 首个事件到达时创建气泡
+    void ensureAssistant() {
+      if (assistant != null) return;
+      assistant = MessageModel(
+        id: _uuid.v4(),
+        role: 'assistant',
+        content: '',
+        timestamp: _nowTimestamp(),
+      );
+      messages.add(assistant!);
+      isStreaming.value = true;
+    }
+
     try {
       final handle = RequestHandle();
       _activeHandle = handle;
-      final result = await _repository.sendMessage(
+      await _repository.streamMessage(
         message: content,
         workspaceId: ws.id,
         handle: handle,
+        onEvent: (event) {
+          switch (event['type']) {
+            case 'thinking':
+              streamingThinking.value += (event['text'] ?? '').toString();
+            case 'token':
+              replyText += (event['text'] ?? '').toString();
+              ensureAssistant();
+              refreshAssistant();
+            case 'tool_start':
+              ensureAssistant();
+              toolCalls.add(ToolCallModel(
+                tool: event['tool']?.toString() ?? 'tool',
+                args: event['args'],
+                result: '',
+              ));
+              refreshAssistant();
+            case 'tool_result':
+              if (toolCalls.isNotEmpty) {
+                final last = toolCalls.removeLast();
+                toolCalls.add(ToolCallModel(
+                  tool: last.tool,
+                  args: last.args,
+                  result: event['result'],
+                ));
+                refreshAssistant();
+              }
+            case 'done':
+              // 权威全文与完整工具记录以后端为准
+              replyText = (event['reply'] ?? '').toString();
+              toolCalls
+                ..clear()
+                ..addAll((event['tool_calls'] as List? ?? [])
+                    .whereType<Map<String, dynamic>>()
+                    .map(ToolCallModel.fromJson));
+              ensureAssistant();
+              refreshAssistant();
+            case 'error':
+              streamError = (event['detail'] ?? '生成失败').toString();
+          }
+        },
       );
-      messages.add(MessageModel(
-        id: _uuid.v4(),
-        role: 'assistant',
-        content: result.response,
-        timestamp: _nowTimestamp(),
-        toolCalls: result.toolCalls,
-      ));
+
+      // 流正常结束但后端报错
+      if (streamError != null && replyText.isEmpty && assistant == null) {
+        throw AppException(streamError!);
+      }
+
+      // 最终气泡（含部分生成被中断的情况：保留已生成内容）
+      if (assistant != null) {
+        refreshAssistant();
+        if (streamError != null) {
+          Get.snackbar('生成中断', streamError!);
+        }
+      }
+      // 语音模式开启时自动朗读 AI 回复（不阻塞 UI）
+      if (replyText.isNotEmpty && _voiceController.autoSpeak.value) {
+        unawaited(_voiceController.speak(replyText));
+      }
     } catch (e) {
-      // 主动停止：不插入错误气泡，界面静默恢复
+      // 主动停止：不插入错误气泡，已生成的部分保留
       if (_stopping) return;
       // 失败：插入系统错误气泡（红色边框样式，带重试），保留原始输入
       _lastFailedInput.value = content;
@@ -140,6 +234,8 @@ class ChatController extends GetxController {
     } finally {
       _stopping = false;
       _activeHandle = null;
+      isStreaming.value = false;
+      streamingThinking.value = '';
       // 回复结束（含失败/超时/停止）后停止权限轮询
       _permissionController.stopWatching();
       isLoading.value = false;

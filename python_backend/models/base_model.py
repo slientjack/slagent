@@ -33,6 +33,8 @@ class BaseModelProvider(ABC):
     description: str = ""
     # API 报错时的错误前缀（如 "Deepseek API"），用于拼出用户可读的中文错误
     error_label: str = "LLM API"
+    # 是否需要 API Key（本地服务如 Ollama 置 False，聊天链路据此跳过 Key 校验）
+    requires_api_key: bool = True
 
     @abstractmethod
     def get_llm(self, api_key: str, settings: dict[str, Any]) -> BaseChatModel:

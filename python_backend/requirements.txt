@@ -6,9 +6,13 @@ uvicorn              # ASGI 服务器（程序化启动、随机端口绑定）
 langchain            # Agent 框架（create_agent 预装配运行时）
 langchain-core       # 消息类型（AIMessage/ToolMessage）、@tool 装饰器
 langchain-deepseek   # Deepseek 聊天模型接入（ChatDeepSeek）
+langchain-ollama     # Ollama 本地模型接入（ChatOllama，需本机运行 ollama serve）
 httpx                # HTTP 客户端（web_tool 工具使用；langchain 内部也依赖）
 pydantic             # 数据模型与请求/响应校验
 cryptography         # Fernet 对称加密（API Key 加密存储）
+sherpa-onnx          # 本地语音识别/合成引擎（STT + TTS，CPU ONNX 推理）
+numpy                # 音频采样处理（sherpa-onnx 亦依赖）
+python-multipart     # FastAPI multipart 文件上传（语音识别上传录音）
 
 # ---- 以下仅打包发布时需要（本地开发可不装）----
 pyinstaller          # 把后端打包成独立可执行文件（build.spec）

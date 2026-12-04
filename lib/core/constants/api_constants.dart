@@ -23,8 +23,11 @@ class ApiConstants {
   /// 清空会话
   static const String chatClear = '/api/chat/clear';
 
-  /// 发送消息
+  /// 发送消息（一次性返回）
   static const String chatSend = '/api/chat/send';
+
+  /// 发送消息（SSE 流式）
+  static const String chatStream = '/api/chat/stream';
 
   /// 待处理的权限请求（轮询）
   static const String permissionPending = '/api/permissions/pending';
@@ -32,11 +35,23 @@ class ApiConstants {
   /// 提交权限决策
   static const String permissionRespond = '/api/permissions/respond';
 
+  /// 语音识别（multipart 上传录音）
+  static const String voiceStt = '/api/voice/stt';
+
+  /// 语音合成（文本 → WAV）
+  static const String voiceTts = '/api/voice/tts';
+
   /// 普通请求超时时间
   static const Duration defaultTimeout = Duration(seconds: 15);
 
   /// 发送消息超时时间（LLM 推理 + 等待用户授权，后者最长 300 秒）
   static const Duration chatTimeout = Duration(seconds: 600);
+
+  /// 语音识别超时（模型首次加载 + 推理）
+  static const Duration sttTimeout = Duration(seconds: 60);
+
+  /// 语音合成超时（模型首次加载 + 合成）
+  static const Duration ttsTimeout = Duration(seconds: 90);
 
   /// 权限请求轮询间隔
   static const Duration permissionPollInterval = Duration(milliseconds: 800);

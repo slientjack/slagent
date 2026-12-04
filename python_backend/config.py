@@ -36,6 +36,11 @@ DEFAULT_MODEL = "deepseek"
 DEFAULT_TEMPERATURE = 0.7
 # 默认最大上下文长度（发送给 LLM 前按此裁剪历史消息）
 DEFAULT_MAX_CONTEXT_LENGTH = 4096
+# Ollama 本地服务默认地址与兜底模型名
+DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434"
+DEFAULT_OLLAMA_MODEL = "qwen3:4b"
+# 深度思考默认关闭（推理模型思考 token 极耗时）
+DEFAULT_OLLAMA_REASONING = False
 # 允许设置的最大上下文长度取值集合（前端下拉框选项与此保持一致）
 ALLOWED_CONTEXT_LENGTHS = {2048, 4096, 8192, 16384}
 # 温度合法范围
@@ -217,13 +222,18 @@ class ConfigManager:
             "max_context_length": DEFAULT_MAX_CONTEXT_LENGTH,
             # api_key_encrypted 存 Fernet 密文；None 表示尚未配置
             "api_key_encrypted": None,
+            # Ollama 本地模型配置（model 选 ollama 时生效）
+            "ollama_base_url": DEFAULT_OLLAMA_BASE_URL,
+            "ollama_model": DEFAULT_OLLAMA_MODEL,
+            "ollama_reasoning": DEFAULT_OLLAMA_REASONING,
         }
 
     def load_settings(self) -> dict[str, Any]:
         """加载应用设置（带内存缓存）。
 
         Returns:
-            设置字典，含 model / temperature / max_context_length / api_key_encrypted。
+            设置字典，含 model / temperature / max_context_length /
+            api_key_encrypted / ollama_base_url / ollama_model。
         """
         if self._settings_cache is not None:
             return self._settings_cache
@@ -234,7 +244,15 @@ class ConfigManager:
                 raw = json.loads(self.settings_file.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     # 只接受已知字段，忽略无关内容
-                    for key in ("model", "temperature", "max_context_length", "api_key_encrypted"):
+                    for key in (
+                        "model",
+                        "temperature",
+                        "max_context_length",
+                        "api_key_encrypted",
+                        "ollama_base_url",
+                        "ollama_model",
+                        "ollama_reasoning",
+                    ):
                         if key in raw:
                             settings[key] = raw[key]
             except (json.JSONDecodeError, OSError) as exc:
