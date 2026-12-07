@@ -137,9 +137,16 @@ class AppTheme {
         ),
       ),
       tooltipTheme: const TooltipThemeData(
+        // 半透明黑色圆角背景 + 白色文字（默认无背景色，浅色主题下看不清）
         decoration: BoxDecoration(
+          color: Color(0xCC1C1C1E),
           borderRadius: BorderRadius.all(Radius.circular(radiusSm)),
         ),
+        textStyle: TextStyle(
+          color: Colors.white,
+          fontSize: 11,
+        ),
+        padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       ),
       listTileTheme: const ListTileThemeData(
         shape: RoundedRectangleBorder(

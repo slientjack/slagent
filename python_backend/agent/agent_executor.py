@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain.agents import create_agent
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 
 from agent.prompt_templates import SYSTEM_PROMPT_TEMPLATE
@@ -98,6 +99,25 @@ def trim_history(messages: list[dict[str, Any]], max_context_length: int) -> lis
         removed = messages.pop(0)
         logger.debug("历史裁剪：移除早期消息（%s）", removed.get("role"))
     return messages
+
+
+class _ReasoningCaptureHandler(BaseCallbackHandler):
+    """在 token 回调层捕获思考内容（chunk.additional_kwargs.reasoning_content）。
+
+    LangGraph 的 messages 流模式会丢失/清空 chunk 里的 reasoning_content
+    （实测经 agent.stream 后只余空串），因此直接在 LLM token 回调中
+    捕获思考增量，绕过消息聚合。捕获结果暂存 buffer，由 run_stream
+    主循环逐轮排空并转成 thinking 事件。
+    """
+
+    def __init__(self) -> None:
+        self.buffer: list[str] = []
+
+    def on_llm_new_token(self, token: str, chunk: Any = None, **kwargs: Any) -> None:
+        ak = getattr(chunk, "additional_kwargs", None) or {}
+        rc = ak.get("reasoning_content")
+        if isinstance(rc, str) and rc:
+            self.buffer.append(rc)
 
 
 class AgentExecutor:
@@ -261,12 +281,15 @@ class AgentExecutor:
         visible_parts: list[str] = []
         records: list[dict[str, Any]] = []
         pending_by_id: dict[str, dict[str, Any]] = {}
+        # 思考捕获回调：绕过 LangGraph 消息聚合收集 reasoning_content
+        reasoning_capture = _ReasoningCaptureHandler()
 
         try:
             # messages 模式给 token 级增量；updates 模式给完整的 AIMessage（含
             # tool_calls）与 ToolMessage（工具结果），用于组装权威记录
             for mode, payload in agent.stream(
                 {"messages": input_messages},
+                config={"callbacks": [reasoning_capture]},
                 stream_mode=["messages", "updates"],
             ):
                 if mode == "messages":
@@ -274,14 +297,23 @@ class AgentExecutor:
                     if not isinstance(chunk, AIMessageChunk):
                         continue
                     text = self._chunk_text(chunk.content)
-                    if not text:
-                        continue
-                    visible, thinking = think_filter.feed(text)
-                    if thinking:
-                        yield {"type": "thinking", "text": thinking}
-                    if visible:
-                        visible_parts.append(visible)
-                        yield {"type": "token", "text": visible}
+                    # 思考内容两种到达方式：
+                    # 1. reasoning=True 时经 additional_kwargs.reasoning_content 独立下发
+                    #    （agent.stream 会丢，由 reasoning_capture 回调兜底捕获）；
+                    # 2. 默认行为时以 think 标签内联在 content 中（由 ThinkTagFilter 拆分）。
+                    kv_thinking = ""
+                    rc = (chunk.additional_kwargs or {}).get("reasoning_content")
+                    if isinstance(rc, str) and rc:
+                        kv_thinking = rc
+                    if kv_thinking:
+                        yield {"type": "thinking", "text": kv_thinking}
+                    if text:
+                        visible, thinking = think_filter.feed(text)
+                        if thinking:
+                            yield {"type": "thinking", "text": thinking}
+                        if visible:
+                            visible_parts.append(visible)
+                            yield {"type": "token", "text": visible}
                 elif mode == "updates":
                     for node_update in (payload or {}).values():
                         if not isinstance(node_update, dict):
@@ -291,6 +323,11 @@ class AgentExecutor:
                                 msg, records, pending_by_id)
                             for ev in records_msg:
                                 yield ev
+                # 排空回调捕获的思考增量（buffer 由回调线程顺序填充）
+                if reasoning_capture.buffer:
+                    captured = "".join(reasoning_capture.buffer)
+                    reasoning_capture.buffer.clear()
+                    yield {"type": "thinking", "text": captured}
         except RuntimeError:
             raise
         except Exception as exc:  # noqa: BLE001

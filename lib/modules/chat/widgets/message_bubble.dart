@@ -17,12 +17,20 @@ class MessageBubble extends StatelessWidget {
     super.key,
     required this.message,
     this.onRetry,
+    this.thinking = '',
+    this.isThinkingLive = false,
   });
 
   final MessageModel message;
 
   /// 重试回调（仅错误气泡显示）
   final VoidCallback? onRetry;
+
+  /// 思考过程文本（展示在正文上方；流式中实时增长，结束后保留）
+  final String thinking;
+
+  /// 思考是否仍在流式增长（流式中默认展开，结束后自动折叠）
+  final bool isThinkingLive;
 
   bool get _isUser => message.role == 'user';
 
@@ -107,6 +115,11 @@ class MessageBubble extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
           children: [
+            // 思考过程卡片：正文上方，流式展开、结束后折叠保留
+            if (!_isUser && thinking.isNotEmpty) ...[
+              ThinkingBlock(text: thinking, isLive: isThinkingLive),
+              const SizedBox(height: 6),
+            ],
             if (message.content.isNotEmpty)
               // 用户消息保持纯文本；AI 消息用 Markdown 渲染（代码块/链接/表格）
               _isUser
@@ -234,6 +247,126 @@ class _ToolCallsView extends StatelessWidget {
 
   Color _isOnPrimaryBubble(ColorScheme colorScheme) =>
       colorScheme.onSurface.withValues(alpha: 0.7);
+}
+
+/// 思考过程折叠卡片：更浅更小的文字；流式中默认展开，结束后自动折叠。
+/// 折叠状态由内部 State 管理（didUpdateWidget 在 isLive 结束时重置）。
+class ThinkingBlock extends StatefulWidget {
+  const ThinkingBlock({
+    super.key,
+    required this.text,
+    required this.isLive,
+    this.compact = false,
+  });
+
+  final String text;
+
+  /// 思考是否仍在流式增长
+  final bool isLive;
+
+  /// 紧凑模式（独立卡片场景，无气泡背景）
+  final bool compact;
+
+  @override
+  State<ThinkingBlock> createState() => _ThinkingBlockState();
+}
+
+class _ThinkingBlockState extends State<ThinkingBlock> {
+  /// null = 跟随默认（流式展开/结束折叠）；非 null = 用户手动指定的展开态
+  bool? _override;
+
+  bool get _expanded => _override ?? widget.isLive;
+
+  @override
+  void didUpdateWidget(ThinkingBlock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // 流式结束瞬间：清除手动状态，回到默认折叠
+    if (oldWidget.isLive && !widget.isLive) {
+      _override = null;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    // 流式中只展示末尾内容，避免长思考撑爆布局
+    var text = widget.text;
+    if (widget.isLive && text.length > 600) {
+      text = '…${text.substring(text.length - 600)}';
+    }
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+      decoration: BoxDecoration(
+        color: colorScheme.surfaceContainerLow.withValues(alpha: 0.8),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(
+          color: colorScheme.outlineVariant.withValues(alpha: 0.4),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // 折叠头：状态图标 + 标题 + chevron + 流式转圈
+          InkWell(
+            borderRadius: BorderRadius.circular(4),
+            onTap: () => setState(() => _override = !_expanded),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                widget.isLive
+                    ? SizedBox(
+                        width: 11,
+                        height: 11,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.6,
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      )
+                    : Icon(CupertinoIcons.ellipsis_circle,
+                        size: 12, color: colorScheme.onSurfaceVariant),
+                const SizedBox(width: 6),
+                Text(
+                  widget.isLive ? '思考中' : '思考过程',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  _expanded
+                      ? CupertinoIcons.chevron_up
+                      : CupertinoIcons.chevron_down,
+                  size: 11,
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+          // 思考正文：折叠时隐藏；展开时限高滚动
+          if (_expanded) ...[
+            const SizedBox(height: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 220),
+              child: SingleChildScrollView(
+                child: SelectableText(
+                  text,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        // 比普通次要文字更浅
+                        color: colorScheme.onSurfaceVariant
+                            .withValues(alpha: 0.7),
+                        fontStyle: FontStyle.italic,
+                        height: 1.4,
+                      ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }
 
 /// AI 消息的 Markdown 渲染：支持代码块、链接、表格、列表等。

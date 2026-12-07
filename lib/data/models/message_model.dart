@@ -41,6 +41,7 @@ class MessageModel {
     required this.role,
     required this.content,
     required this.timestamp,
+    this.thinking = '',
     this.toolCalls,
     this.isError = false,
   });
@@ -56,6 +57,9 @@ class MessageModel {
 
   /// 时间戳（ISO 8601 字符串，由后端给定或本地生成）
   final String timestamp;
+
+  /// 思考过程文本（仅 assistant，流式结束后沉淀进消息，持久化保留）
+  final String thinking;
 
   /// 工具调用列表（可为 null）
   final List<ToolCallModel>? toolCalls;
@@ -78,6 +82,7 @@ class MessageModel {
       role: json['role']?.toString() ?? 'assistant',
       content: json['content']?.toString() ?? '',
       timestamp: json['timestamp']?.toString() ?? '',
+      thinking: json['thinking']?.toString() ?? '',
       toolCalls: toolCalls,
     );
   }
@@ -89,6 +94,7 @@ class MessageModel {
       'role': role,
       'content': content,
       'timestamp': timestamp,
+      if (thinking.isNotEmpty) 'thinking': thinking,
       if (toolCalls != null)
         'tool_calls': toolCalls!.map((e) => e.toJson()).toList(),
     };
@@ -100,6 +106,7 @@ class MessageModel {
     String? role,
     String? content,
     String? timestamp,
+    String? thinking,
     List<ToolCallModel>? toolCalls,
     bool? isError,
   }) {
@@ -108,6 +115,7 @@ class MessageModel {
       role: role ?? this.role,
       content: content ?? this.content,
       timestamp: timestamp ?? this.timestamp,
+      thinking: thinking ?? this.thinking,
       toolCalls: toolCalls ?? this.toolCalls,
       isError: isError ?? this.isError,
     );

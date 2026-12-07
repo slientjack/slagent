@@ -329,6 +329,7 @@ def build_router(
         def _event_gen():
             """SSE 事件生成器：透传 AgentExecutor 事件，结束后持久化历史。"""
             done_payload: dict[str, Any] | None = None
+            thinking_acc = ""  # 思考过程累积（随 done 事件下发并持久化）
             try:
                 for event in agent_executor.run_stream(
                     history_messages=history[:-1],
@@ -337,7 +338,12 @@ def build_router(
                     settings=effective_settings,
                     workspace_id=request.workspace_id,
                 ):
-                    if event.get("type") == "done":
+                    etype = event.get("type")
+                    if etype == "thinking":
+                        thinking_acc += str(event.get("text") or "")
+                    if etype == "done":
+                        # done 事件附上完整思考文本（前端沉淀进消息展示）
+                        event = {**event, "thinking": thinking_acc}
                         done_payload = event
                     yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
             except Exception as exc:  # noqa: BLE001 —— 统一转 error 事件（含中文说明的 RuntimeError）
@@ -354,6 +360,7 @@ def build_router(
                     "role": "assistant",
                     "content": done_payload.get("reply", ""),
                     "timestamp": _now_iso(),
+                    "thinking": thinking_acc,
                     "tool_calls": done_payload.get("tool_calls", []),
                 }
                 history.append(assistant_record)

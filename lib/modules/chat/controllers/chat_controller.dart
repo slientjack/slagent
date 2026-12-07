@@ -46,7 +46,7 @@ class ChatController extends GetxController {
   /// 是否已开始流式输出（首 token 已到达，气泡在逐步生长）
   final RxBool isStreaming = false.obs;
 
-  /// 流式思考内容（推理模型的思考片段，灰色展示，不入历史）
+  /// 流式思考内容（推理模型的思考片段，灰色展示，结束后沉淀进消息）
   final RxString streamingThinking = ''.obs;
 
   /// 历史加载中
@@ -197,6 +197,9 @@ class ChatController extends GetxController {
           switch (event['type']) {
             case 'thinking':
               streamingThinking.value += (event['text'] ?? '').toString();
+              // 思考事件到达即进入流式展示（消息列表从"三点 loading"
+              // 切换为可折叠的思考过程视图）
+              isStreaming.value = true;
             case 'token':
               replyText += (event['text'] ?? '').toString();
               ensureAssistant();
@@ -220,7 +223,8 @@ class ChatController extends GetxController {
                 refreshAssistant();
               }
             case 'done':
-              // 权威全文与完整工具记录以后端为准
+              // 权威全文与完整工具记录以后端为准；
+              // 思考内容沉淀进消息气泡（结束后保留，可折叠查看）
               replyText = (event['reply'] ?? '').toString();
               toolCalls
                 ..clear()
@@ -228,6 +232,9 @@ class ChatController extends GetxController {
                     .whereType<Map<String, dynamic>>()
                     .map(ToolCallModel.fromJson));
               ensureAssistant();
+              assistant = assistant!.copyWith(
+                thinking: streamingThinking.value,
+              );
               refreshAssistant();
             case 'error':
               streamError = (event['detail'] ?? '生成失败').toString();

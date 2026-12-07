@@ -38,6 +38,8 @@ class MessageRecord(BaseModel):
     content: str
     # 创建时间（ISO8601 UTC）
     timestamp: str
+    # 思考过程文本（仅 assistant；推理模型流式思考的沉淀，持久化保留）
+    thinking: str = ""
     # 该消息产生的工具调用记录（仅 assistant 消息会有）
     tool_calls: list[ToolCallRecord] = Field(default_factory=list)
 
