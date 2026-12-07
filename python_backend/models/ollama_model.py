@@ -60,8 +60,9 @@ class OllamaProvider(BaseModelProvider):
             settings.get("ollama_model") or DEFAULT_OLLAMA_MODEL
         ).strip()
         temperature = float(settings.get("temperature", 0.7))
-        # 深度思考开关：r1/qwen3 等推理模型生成 <think> 内容极耗时，默认关闭。
-        # Ollama >= 0.9 对支持的模型传 think:false 直接跳过思考。
+        # 深度思考开关：r1/qwen3 等推理模型生成 think 内容极耗时，默认关闭。
+        # 注意：部分 Ollama 版本对某些模型（如 r1）think=False 不完全生效，
+        # 仍会输出思考 token，此时 num_predict 是第二道防线。
         reasoning = bool(settings.get("ollama_reasoning", DEFAULT_OLLAMA_REASONING))
         try:
             llm: BaseChatModel = ChatOllama(
@@ -69,6 +70,12 @@ class OllamaProvider(BaseModelProvider):
                 model=model,
                 temperature=temperature,
                 reasoning=reasoning,
+                # 限制最大输出 token 数（思考 + 正文合计）。
+                # 推理模型可能生成数百 token 的思考，不限制会让用户等很久。
+                # 500 token 约 100 秒（r1:14b @ 200ms/token），足够日常回答。
+                num_predict=500,
+                # 模型常驻内存 24 小时，避免每次调用都重新加载（8.37GB 模型加载慢）。
+                keep_alive="24h",
                 # 工具调用失败自动重试一次（部分小模型格式偶发不稳）
                 num_retries=1,
                 # 本地推理无超时焦虑，但也不能无限等（20 分钟兜底）
