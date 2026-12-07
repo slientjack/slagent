@@ -27,6 +27,7 @@ from schemas.workspace_schema import (
     WorkspaceResponse,
     WorkspacesListResponse,
 )
+from storage import ConversationStore
 from tools.permission import PermissionManager
 
 logger = logging.getLogger(__name__)
@@ -40,12 +41,14 @@ def _now_iso() -> str:
 def build_router(
     config_manager: ConfigManager,
     permission_manager: PermissionManager | None = None,
+    conversation_store: ConversationStore | None = None,
 ) -> APIRouter:
     """构建工作区路由。
 
     Args:
         config_manager: 配置管理器（定位 workspaces.json 与 conversations 目录）。
         permission_manager: 权限管理器（删除工作区时清空其会话级授权）。
+        conversation_store: 会话存储（删除工作区时级联删除其全部会话）。
 
     Returns:
         挂载了 CRUD 端点的 APIRouter。
@@ -136,14 +139,21 @@ def build_router(
         workspaces = [w for w in workspaces if w.get("id") != workspace_id]
         _save_workspaces(workspaces)
 
-        # 联动删除对话历史文件（存在才删）
-        conversation_file = config_manager.conversations_dir / f"{workspace_id}.json"
-        if conversation_file.exists():
+        # 联动删除对话历史：多会话目录（含旧格式迁移后的残留文件）
+        if conversation_store is not None:
             try:
-                conversation_file.unlink()
+                conversation_store.delete_workspace_conversations(workspace_id)
             except OSError as exc:
                 # 历史删除失败不影响工作区删除本身，记录日志即可
-                logger.warning("删除对话历史文件失败：%s", exc)
+                logger.warning("删除会话数据失败：%s", exc)
+        else:
+            # 未启用会话存储时仅删除旧版扁平历史文件
+            conversation_file = config_manager.conversations_dir / f"{workspace_id}.json"
+            if conversation_file.exists():
+                try:
+                    conversation_file.unlink()
+                except OSError as exc:
+                    logger.warning("删除对话历史文件失败：%s", exc)
 
         logger.info("工作区已删除：%s（%s）", workspace.get("name"), workspace_id)
         # 同步清空该工作区的会话级授权

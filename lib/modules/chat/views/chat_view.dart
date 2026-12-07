@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
 import '../../../../data/models/workspace_model.dart';
+import '../../workspace/controllers/workspace_controller.dart';
 import '../controllers/chat_controller.dart';
 import '../controllers/permission_controller.dart';
 import '../controllers/voice_controller.dart';
@@ -29,9 +31,9 @@ class ChatView extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        // 顶部信息栏：工作区名称 + 路径 + 清空会话
+        // 顶部信息栏：工作区名称 + 路径 + 操作（紧凑，贴近 macOS 工具栏）
         Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
           decoration: BoxDecoration(
             color: Theme.of(context).colorScheme.surface,
             border: Border(
@@ -49,12 +51,19 @@ class ChatView extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      workspace.name,
-                      style: Theme.of(context).textTheme.titleMedium,
-                    ),
+                    Obx(() {
+                      final conv = Get.find<WorkspaceController>()
+                          .currentConversation
+                          .value;
+                      return Text(
+                        conv?.title ?? workspace.name,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      );
+                    }),
                     Text(
                       workspace.path,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.bodySmall?.copyWith(
                             color: Theme.of(context)
                                 .colorScheme
@@ -71,8 +80,9 @@ class ChatView extends StatelessWidget {
                         : '开启语音模式：AI 回复自动朗读',
                     icon: Icon(
                       voiceController.autoSpeak.value
-                          ? Icons.volume_up_rounded
-                          : Icons.volume_off_outlined,
+                          ? CupertinoIcons.speaker_3
+                          : CupertinoIcons.speaker_slash,
+                      size: 18,
                     ),
                     onPressed: () {
                       voiceController.autoSpeak.toggle();
@@ -85,7 +95,7 @@ class ChatView extends StatelessWidget {
                   )),
               IconButton(
                 tooltip: '清空会话',
-                icon: const Icon(Icons.cleaning_services_outlined),
+                icon: const Icon(CupertinoIcons.trash, size: 18),
                 onPressed: () => _confirmClear(context),
               ),
             ],
@@ -171,7 +181,7 @@ class _SpeakingBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.graphic_eq_rounded,
+          Icon(CupertinoIcons.waveform,
               size: 16, color: colorScheme.primary),
           const SizedBox(width: 8),
           Expanded(

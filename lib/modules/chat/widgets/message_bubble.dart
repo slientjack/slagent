@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:gpt_markdown/gpt_markdown.dart';
 import 'package:highlight/highlight.dart' as hl;
@@ -49,7 +50,7 @@ class MessageBubble extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.error_outline, size: 16, color: colorScheme.error),
+                  Icon(CupertinoIcons.exclamationmark_circle, size: 16, color: colorScheme.error),
                   const SizedBox(width: 6),
                   Text(
                     '请求失败',
@@ -62,7 +63,7 @@ class MessageBubble extends StatelessWidget {
                   if (onRetry != null)
                     TextButton.icon(
                       onPressed: onRetry,
-                      icon: const Icon(Icons.refresh, size: 16),
+                      icon: const Icon(CupertinoIcons.refresh, size: 16),
                       label: const Text('重试'),
                     ),
                 ],
@@ -184,7 +185,7 @@ class _ToolCallsView extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Icon(
-                        Icons.build_circle_outlined,
+                        CupertinoIcons.wrench,
                         size: 14,
                         color: colorScheme.primary,
                       ),
@@ -402,7 +403,7 @@ class _CodeBlockViewState extends State<_CodeBlockView> {
                 TextButton.icon(
                   onPressed: _copy,
                   icon: Icon(
-                    _copied ? Icons.check : Icons.copy,
+                    _copied ? CupertinoIcons.checkmark : CupertinoIcons.doc_on_doc,
                     size: 14,
                     color: Colors.white70,
                   ),

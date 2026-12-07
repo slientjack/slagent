@@ -38,6 +38,7 @@ from schemas.chat_schema import (
     MessageRecord,
     ToolCallRecord,
 )
+from storage import ConversationStore
 from tools.permission import PermissionManager
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ def build_router(
     config_manager: ConfigManager,
     agent_executor: AgentExecutor,
     permission_manager: PermissionManager | None = None,
+    conversation_store: ConversationStore | None = None,
 ) -> APIRouter:
     """构建对话路由。
 
@@ -59,6 +61,8 @@ def build_router(
         config_manager: 配置管理器（定位数据目录、读取设置与 API Key）。
         agent_executor: Agent 执行器（真正调用 LLM 与工具）。
         permission_manager: 权限管理器（清空对话时同步清空会话级授权）。
+        conversation_store: 会话存储（多会话模式）；为 None 时仅支持旧版
+            工作区级扁平历史。
 
     Returns:
         挂载了 chat 三端点的 APIRouter。
@@ -125,29 +129,76 @@ def build_router(
         )
 
     # ------------------------------------------------------------------
+    # 多会话 / 旧版扁平历史统一读写入口
+    # ------------------------------------------------------------------
+
+    def _load_messages(
+        workspace_id: str, conversation_id: str | None
+    ) -> list[dict[str, Any]]:
+        """加载消息历史：有会话 id 时走 ConversationStore，否则走旧扁平历史。"""
+        if conversation_id:
+            if conversation_store is None:
+                raise HTTPException(status_code=400, detail="会话存储未启用")
+            try:
+                conversation = conversation_store.load_conversation(
+                    workspace_id, conversation_id
+                )
+            except FileNotFoundError:
+                raise HTTPException(
+                    status_code=404, detail=f"会话不存在：{conversation_id}"
+                )
+            return list(conversation.get("messages", []))
+        return list(_load_conversation(workspace_id).get("messages", []))
+
+    def _save_messages(
+        workspace_id: str,
+        conversation_id: str | None,
+        messages: list[dict[str, Any]],
+    ) -> None:
+        """持久化消息历史：有会话 id 时走 ConversationStore，否则走旧扁平历史。"""
+        if conversation_id:
+            if conversation_store is not None:
+                conversation_store.save_messages(workspace_id, conversation_id, messages)
+            return
+        _save_conversation(workspace_id, messages)
+
+    # ------------------------------------------------------------------
     # 端点
     # ------------------------------------------------------------------
 
     @router.get("/history", response_model=ChatHistoryResponse)
-    def get_history(workspace_id: str) -> ChatHistoryResponse:
-        """获取指定工作区的对话历史（无历史返回空数组）。"""
+    def get_history(workspace_id: str, conversation_id: str | None = None) -> ChatHistoryResponse:
+        """获取指定工作区（或会话）的对话历史（无历史返回空数组）。"""
         _get_workspace_or_404(workspace_id)
-        conversation = _load_conversation(workspace_id)
+        messages = _load_messages(workspace_id, conversation_id)
         # 经 Pydantic 模型过滤，保证输出字段与契约一致
-        messages = [MessageRecord(**m) for m in conversation.get("messages", [])]
-        return ChatHistoryResponse(messages=messages)
+        return ChatHistoryResponse(messages=[MessageRecord(**m) for m in messages])
 
     @router.post("/clear", response_model=ChatStatusResponse)
     def clear_history(request: ChatClearRequest) -> ChatStatusResponse:
-        """清空指定工作区的对话历史（删除历史文件）。"""
+        """清空指定工作区（或会话）的对话历史。"""
         _get_workspace_or_404(request.workspace_id)
-        file = _conversation_file(request.workspace_id)
-        if file.exists():
+        if request.conversation_id:
+            # 多会话模式：清空该会话的消息（保留会话本身）
+            _load_messages(request.workspace_id, request.conversation_id)  # 404 校验
             try:
-                file.unlink()
-                logger.info("对话历史已清空：%s", request.workspace_id)
+                _save_messages(request.workspace_id, request.conversation_id, [])
+                logger.info(
+                    "会话历史已清空：%s/%s",
+                    request.workspace_id,
+                    request.conversation_id,
+                )
             except OSError as exc:
                 raise HTTPException(status_code=500, detail=f"清空对话历史失败：{exc}")
+        else:
+            # 旧版扁平历史：删除历史文件
+            file = _conversation_file(request.workspace_id)
+            if file.exists():
+                try:
+                    file.unlink()
+                    logger.info("对话历史已清空：%s", request.workspace_id)
+                except OSError as exc:
+                    raise HTTPException(status_code=500, detail=f"清空对话历史失败：{exc}")
         # 清空对话同时作废"本轮对话允许"的授权，避免旧授权残留
         if permission_manager is not None:
             permission_manager.clear_session(request.workspace_id)
@@ -178,8 +229,9 @@ def build_router(
             raise HTTPException(status_code=400, detail="消息内容不能为空")
 
         # ---- 4. 加载历史并追加用户消息（内存中）----
-        conversation = _load_conversation(request.workspace_id)
-        messages: list[dict[str, Any]] = list(conversation.get("messages", []))
+        messages: list[dict[str, Any]] = _load_messages(
+            request.workspace_id, request.conversation_id
+        )
         user_record = {
             "id": str(uuid.uuid4()),
             "role": "user",
@@ -224,7 +276,7 @@ def build_router(
         }
         messages.append(assistant_record)
         try:
-            _save_conversation(request.workspace_id, messages)
+            _save_messages(request.workspace_id, request.conversation_id, messages)
         except OSError as exc:
             # 历史落盘失败不影响本轮回复（用户仍能拿到答案），记录日志即可
             logger.error("对话历史持久化失败：%s", exc)
@@ -255,8 +307,9 @@ def build_router(
         if not message:
             raise HTTPException(status_code=400, detail="消息内容不能为空")
 
-        conversation = _load_conversation(request.workspace_id)
-        history: list[dict[str, Any]] = list(conversation.get("messages", []))
+        history: list[dict[str, Any]] = _load_messages(
+            request.workspace_id, request.conversation_id
+        )
         user_record = {
             "id": str(uuid.uuid4()),
             "role": "user",
@@ -305,7 +358,7 @@ def build_router(
                 }
                 history.append(assistant_record)
                 try:
-                    _save_conversation(request.workspace_id, history)
+                    _save_messages(request.workspace_id, request.conversation_id, history)
                 except OSError as exc:
                     logger.error("对话历史持久化失败：%s", exc)
 

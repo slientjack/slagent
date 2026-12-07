@@ -4,6 +4,7 @@ import 'package:get/get.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../../data/models/conversation_model.dart';
 import '../../../../data/models/message_model.dart';
 import '../../../../data/models/workspace_model.dart';
 import '../../../../data/repositories/conversation_repository.dart';
@@ -60,40 +61,66 @@ class ChatController extends GetxController {
   final RxnString _lastFailedInput = RxnString();
 
   Worker? _workspaceWorker;
+  Worker? _conversationWorker;
 
   @override
   void onInit() {
     super.onInit();
-    // 切换工作区时自动加载对应历史
+    // 切换工作区或会话时自动加载对应历史
+    final workspaceController = Get.find<WorkspaceController>();
     _workspaceWorker = ever<WorkspaceModel?>(
-      Get.find<WorkspaceController>().currentWorkspace,
-      (ws) {
-        if (ws != null) {
-          loadHistory(ws.id);
-        } else {
-          messages.clear();
-        }
-      },
+      workspaceController.currentWorkspace,
+      (_) => _reloadForSelection(),
     );
-    // 初始已选中工作区时直接加载
-    final current = Get.find<WorkspaceController>().currentWorkspace.value;
-    if (current != null) {
-      loadHistory(current.id);
+    _conversationWorker = ever<ConversationModel?>(
+      workspaceController.currentConversation,
+      (_) => _reloadForSelection(),
+    );
+    // 初始已有选中时直接加载
+    if (workspaceController.currentWorkspace.value != null) {
+      _reloadForSelection();
     }
   }
 
   @override
   void onClose() {
     _workspaceWorker?.dispose();
+    _conversationWorker?.dispose();
     super.onClose();
   }
 
-  /// 加载指定工作区的聊天历史
-  Future<void> loadHistory(String workspaceId) async {
+  /// 当前会话 id（会话不存在或不属于当前工作区时返回 null，走旧版逻辑）
+  String? get _currentConversationId {
+    final wc = Get.find<WorkspaceController>();
+    final ws = wc.currentWorkspace.value;
+    final conv = wc.currentConversation.value;
+    if (ws == null || conv == null) return null;
+    final list = wc.conversationsByWorkspace[ws.id];
+    final belongs = list?.any((c) => c.id == conv.id) ?? false;
+    return belongs ? conv.id : null;
+  }
+
+  /// 按当前工作区 + 会话选择重新加载历史
+  void _reloadForSelection() {
+    final wc = Get.find<WorkspaceController>();
+    final ws = wc.currentWorkspace.value;
+    if (ws == null) {
+      messages.clear();
+      return;
+    }
+    loadHistory(ws.id, conversationId: _currentConversationId);
+  }
+
+  /// 加载指定工作区（或会话）的聊天历史
+  Future<void> loadHistory(
+    String workspaceId, {
+    String? conversationId,
+  }) async {
     isHistoryLoading.value = true;
     errorMessage.value = null;
     try {
-      final list = await _repository.loadHistory(workspaceId);
+      final list =
+          await _repository.loadHistory(workspaceId, conversationId: conversationId);
       messages.assignAll(list);
     } catch (e) {
       errorMessage.value = e.toString();
@@ -108,6 +135,10 @@ class ChatController extends GetxController {
     final content = text.trim();
     final ws = Get.find<WorkspaceController>().currentWorkspace.value;
     if (content.isEmpty || ws == null || isLoading.value) return;
+
+    // 确保存在会话（新工作区首次发言时自动创建），再乐观插入气泡
+    final wc = Get.find<WorkspaceController>();
+    final conversation = await wc.ensureConversation();
 
     isLoading.value = true;
     isStreaming.value = false;
@@ -160,6 +191,7 @@ class ChatController extends GetxController {
       await _repository.streamMessage(
         message: content,
         workspaceId: ws.id,
+        conversationId: conversation?.id,
         handle: handle,
         onEvent: (event) {
           switch (event['type']) {
@@ -239,6 +271,8 @@ class ChatController extends GetxController {
       // 回复结束（含失败/超时/停止）后停止权限轮询
       _permissionController.stopWatching();
       isLoading.value = false;
+      // 刷新会话列表（更新排序与消息计数，最近活跃的会话置顶）
+      unawaited(Get.find<WorkspaceController>().refreshConversationOrder());
     }
   }
 
@@ -263,15 +297,16 @@ class ChatController extends GetxController {
     await send(input);
   }
 
-  /// 清空当前工作区会话
+  /// 清空当前工作区（或会话）的历史
   Future<void> clear() async {
     final ws = Get.find<WorkspaceController>().currentWorkspace.value;
     if (ws == null) return;
     errorMessage.value = null;
+    final conversationId = _currentConversationId;
     // 停止权限监听（对应后端也会清空该工作区的会话级授权）
     _permissionController.stopWatching();
     try {
-      await _repository.clearHistory(ws.id);
+      await _repository.clearHistory(ws.id, conversationId: conversationId);
       messages.clear();
     } catch (e) {
       errorMessage.value = e.toString();

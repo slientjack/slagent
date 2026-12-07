@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
 import '../../../../shared/widgets/loading_indicator.dart';
@@ -24,7 +25,7 @@ class MessageList extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(
-                Icons.chat_bubble_outline,
+                CupertinoIcons.chat_bubble,
                 size: 56,
                 color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
@@ -114,7 +115,7 @@ class _ThinkingView extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(Icons.psychology_alt_outlined,
+                Icon(CupertinoIcons.ellipsis_circle,
                     size: 14, color: colorScheme.onSurfaceVariant),
                 const SizedBox(width: 6),
                 Text(

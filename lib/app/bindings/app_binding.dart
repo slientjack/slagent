@@ -43,6 +43,7 @@ class AppBinding extends Bindings {
     // 工作区控制器：立即注册以便启动时先行渲染缓存
     Get.put(WorkspaceController(
       repository: Get.find<WorkspaceRepository>(),
+      conversationRepository: Get.find<ConversationRepository>(),
     ));
     // 设置控制器：立即注册（主界面横幅依赖其 apiKeyConfigured 状态）
     Get.put(SettingsController(

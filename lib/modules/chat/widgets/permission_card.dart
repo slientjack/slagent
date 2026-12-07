@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 
 import '../../../../data/models/permission_request_model.dart';
 
@@ -60,8 +61,8 @@ class PermissionCard extends StatelessWidget {
             children: [
               Icon(
                 highRisk
-                    ? Icons.gpp_maybe_outlined
-                    : Icons.verified_user_outlined,
+                    ? CupertinoIcons.exclamationmark_shield
+                    : CupertinoIcons.checkmark_shield,
                 size: 16,
                 color: highRisk ? scheme.error : scheme.primary,
               ),

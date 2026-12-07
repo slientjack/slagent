@@ -56,6 +56,8 @@ class ChatSendRequest(BaseModel):
     message: str
     # 目标工作区 id
     workspace_id: str
+    # 可选：目标会话 id；不传时走旧版工作区级扁平历史（向后兼容）
+    conversation_id: str | None = None
     # 可选：本次请求的临时设置覆盖
     settings: ChatSendSettingsOverride | None = None
 
@@ -73,6 +75,8 @@ class ChatClearRequest(BaseModel):
     """POST /api/chat/clear 请求体。"""
 
     workspace_id: str
+    # 可选：目标会话 id；不传时清空旧版工作区级扁平历史（向后兼容）
+    conversation_id: str | None = None
 
 
 class ChatHistoryResponse(BaseModel):

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
 import 'app/bindings/app_binding.dart';
@@ -166,7 +167,7 @@ class _StartupError extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(Icons.cloud_off, size: 56, color: colorScheme.error),
+          Icon(CupertinoIcons.exclamationmark_triangle, size: 56, color: colorScheme.error),
           const SizedBox(height: 16),
           Text('后端服务启动失败',
               style: Theme.of(context).textTheme.titleMedium),
@@ -181,7 +182,7 @@ class _StartupError extends StatelessWidget {
           const SizedBox(height: 24),
           FilledButton.icon(
             onPressed: () => onRestart(),
-            icon: const Icon(Icons.restart_alt, size: 18),
+            icon: const Icon(CupertinoIcons.arrow_counterclockwise, size: 18),
             label: const Text('重启服务'),
           ),
         ],

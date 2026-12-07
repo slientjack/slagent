@@ -1,21 +1,76 @@
 import 'package:get/get.dart';
 
 import '../../core/constants/api_constants.dart';
+import '../models/conversation_model.dart';
 import '../models/message_model.dart';
 import '../services/backend_service.dart';
 
-/// 会话数据仓库：聊天历史/清空/发送
+/// 会话数据仓库：聊天历史/清空/发送 + 多会话管理
 class ConversationRepository extends GetxService {
   ConversationRepository({required BackendService backendService})
       : _backend = backendService;
 
   final BackendService _backend;
 
-  /// 加载指定工作区的聊天历史
-  Future<List<MessageModel>> loadHistory(String workspaceId) async {
+  // ------------------------------------------------------------------
+  // 多会话管理
+  // ------------------------------------------------------------------
+
+  /// 获取工作区下的会话列表（按更新时间倒序）
+  Future<List<ConversationModel>> listConversations(String workspaceId) async {
     final data = await _backend.get(
-      ApiConstants.chatHistory,
-      queryParameters: {'workspace_id': workspaceId},
+      ApiConstants.conversations(workspaceId),
+    );
+    final list = (data['conversations'] as List? ?? []);
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(ConversationModel.fromJson)
+        .toList();
+  }
+
+  /// 新建会话
+  Future<ConversationModel> createConversation(
+    String workspaceId, {
+    String title = '新会话',
+  }) async {
+    final data = await _backend.post(
+      ApiConstants.conversations(workspaceId),
+      body: {'title': title},
+    );
+    final conv = data['conversation'];
+    if (conv is! Map<String, dynamic>) throw AppException('响应格式错误');
+    return ConversationModel.fromJson(conv);
+  }
+
+  /// 重命名会话
+  Future<ConversationModel> renameConversation(
+    String workspaceId,
+    String conversationId, {
+    required String title,
+  }) async {
+    final data = await _backend.put(
+      ApiConstants.conversationById(workspaceId, conversationId),
+      body: {'title': title},
+    );
+    final conv = data['conversation'];
+    if (conv is! Map<String, dynamic>) throw AppException('响应格式错误');
+    return ConversationModel.fromJson(conv);
+  }
+
+  /// 删除会话
+  Future<void> deleteConversation(String workspaceId, String conversationId) async {
+    await _backend.delete(
+      ApiConstants.conversationById(workspaceId, conversationId),
+    );
+  }
+
+  /// 获取指定会话的历史消息
+  Future<List<MessageModel>> loadConversationMessages(
+    String workspaceId,
+    String conversationId,
+  ) async {
+    final data = await _backend.get(
+      ApiConstants.conversationMessages(workspaceId, conversationId),
     );
     final list = (data['messages'] as List? ?? []);
     return list
@@ -24,10 +79,34 @@ class ConversationRepository extends GetxService {
         .toList();
   }
 
-  /// 清空指定工作区的会话
-  Future<void> clearHistory(String workspaceId) async {
+  // ------------------------------------------------------------------
+  // 消息收发（conversationId 不为空时走多会话存储）
+  // ------------------------------------------------------------------
+
+  /// 加载指定工作区（或会话）的聊天历史
+  Future<List<MessageModel>> loadHistory(
+    String workspaceId, {
+    String? conversationId,
+  }) async {
+    final data = await _backend.get(
+      ApiConstants.chatHistory,
+      queryParameters: {
+        'workspace_id': workspaceId,
+        if (conversationId != null) 'conversation_id': conversationId,
+      },
+    );
+    final list = (data['messages'] as List? ?? []);
+    return list
+        .whereType<Map<String, dynamic>>()
+        .map(MessageModel.fromJson)
+        .toList();
+  }
+
+  /// 清空指定工作区（或会话）的历史
+  Future<void> clearHistory(String workspaceId, {String? conversationId}) async {
     await _backend.post(ApiConstants.chatClear, body: {
       'workspace_id': workspaceId,
+      if (conversationId != null) 'conversation_id': conversationId,
     });
   }
 
@@ -35,6 +114,7 @@ class ConversationRepository extends GetxService {
   Future<({String response, List<ToolCallModel> toolCalls})> sendMessage({
     required String message,
     required String workspaceId,
+    String? conversationId,
     double? temperature,
     int? maxContextLength,
     RequestHandle? handle,
@@ -42,6 +122,7 @@ class ConversationRepository extends GetxService {
     final body = <String, dynamic>{
       'message': message,
       'workspace_id': workspaceId,
+      if (conversationId != null) 'conversation_id': conversationId,
     };
     final settings = <String, dynamic>{};
     if (temperature != null) settings['temperature'] = temperature;
@@ -69,6 +150,7 @@ class ConversationRepository extends GetxService {
     required String message,
     required String workspaceId,
     required void Function(Map<String, dynamic> event) onEvent,
+    String? conversationId,
     double? temperature,
     int? maxContextLength,
     RequestHandle? handle,
@@ -76,6 +158,7 @@ class ConversationRepository extends GetxService {
     final body = <String, dynamic>{
       'message': message,
       'workspace_id': workspaceId,
+      if (conversationId != null) 'conversation_id': conversationId,
     };
     final settings = <String, dynamic>{};
     if (temperature != null) settings['temperature'] = temperature;

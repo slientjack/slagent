@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
 import '../../../core/constants/app_constants.dart';
@@ -28,7 +29,7 @@ class SettingsView extends GetView<SettingsController> {
                 const SizedBox(height: 12),
                 OutlinedButton.icon(
                   onPressed: controller.loadSettings,
-                  icon: const Icon(Icons.refresh, size: 18),
+                  icon: const Icon(CupertinoIcons.refresh, size: 18),
                   label: const Text('重试'),
                 ),
               ],
@@ -156,11 +157,11 @@ class _SettingsFormState extends State<_SettingsForm> {
             if (_selectedModel == 'ollama')
               _groupCard(
                 context,
-                icon: Icons.computer_rounded,
+                icon: CupertinoIcons.desktopcomputer,
                 title: '本地模型',
                 child: Row(
                   children: [
-                    Icon(Icons.check_circle_outline,
+                    Icon(CupertinoIcons.check_mark_circled,
                         size: 16, color: colorScheme.primary),
                     const SizedBox(width: 6),
                     Expanded(
@@ -178,7 +179,7 @@ class _SettingsFormState extends State<_SettingsForm> {
             else
               _groupCard(
                 context,
-                icon: Icons.key_rounded,
+                icon: CupertinoIcons.lock_fill,
                 title: 'API Key',
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -203,8 +204,8 @@ class _SettingsFormState extends State<_SettingsForm> {
                               tooltip: _obscureApiKey.value ? '显示' : '隐藏',
                               icon: Icon(
                                 _obscureApiKey.value
-                                    ? Icons.visibility_outlined
-                                    : Icons.visibility_off_outlined,
+                                    ? CupertinoIcons.eye
+                                    : CupertinoIcons.eye_slash,
                               ),
                               onPressed: () => _obscureApiKey.toggle(),
                             ),
@@ -218,7 +219,7 @@ class _SettingsFormState extends State<_SettingsForm> {
             // 分组二：模型与生成参数
             _groupCard(
               context,
-              icon: Icons.tune_rounded,
+              icon: CupertinoIcons.slider_horizontal_3,
               title: '模型与生成参数',
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -269,7 +270,7 @@ class _SettingsFormState extends State<_SettingsForm> {
                                         child: CircularProgressIndicator(
                                             strokeWidth: 2),
                                       )
-                                    : const Icon(Icons.refresh, size: 16),
+                                    : const Icon(CupertinoIcons.refresh, size: 16),
                                 label: const Text('加载模型'),
                               )),
                         ),
@@ -383,7 +384,7 @@ class _SettingsFormState extends State<_SettingsForm> {
               const SizedBox(height: 16),
               Row(
                 children: [
-                  Icon(Icons.error_outline,
+                  Icon(CupertinoIcons.exclamationmark_circle,
                       size: 16, color: colorScheme.error),
                   const SizedBox(width: 6),
                   Expanded(
@@ -411,7 +412,7 @@ class _SettingsFormState extends State<_SettingsForm> {
                           child:
                               CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.save_outlined, size: 18),
+                      : const Icon(CupertinoIcons.floppy_disk, size: 18),
                   label: const Text('保存设置'),
                 )),
           ],
@@ -420,7 +421,11 @@ class _SettingsFormState extends State<_SettingsForm> {
     );
   }
 
-  /// 分组卡片：图标 + 标题 + 内容（Flat 风格：浅容器色 + 圆角，无阴影）
+  /// 分组卡片：图标 + 标题 + 内容
+  ///
+  /// 用 Material 而非带背景色的 Container：ListTile/SwitchListTile 的墨水
+  /// 效果绘制在最近的 Material 祖先上，DecoratedBox 背景会遮住它
+  /// （Flutter 3.50 起对此直接抛出断言）。
   Widget _groupCard(
     BuildContext context, {
     required IconData icon,
@@ -428,14 +433,15 @@ class _SettingsFormState extends State<_SettingsForm> {
     required Widget child,
   }) {
     final colorScheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: colorScheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
+    return Material(
+      color: colorScheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colorScheme.outlineVariant.withValues(alpha: 0.5)),
       ),
-      child: Column(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
@@ -454,6 +460,7 @@ class _SettingsFormState extends State<_SettingsForm> {
           const SizedBox(height: 12),
           child,
         ],
+        ),
       ),
     );
   }

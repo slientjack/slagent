@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 
@@ -138,21 +139,31 @@ class _MessageInputState extends State<MessageInput> {
           Obx(() {
             // 无条件读取：Obx 要求回调内至少访问一个响应式变量
             final canSend = _canSend.value;
+            // 桌面紧凑尺寸（accessibility.md › Desktop：控件 28-32pt）
+            final compact = IconButton.styleFrom(
+              minimumSize: const Size(32, 32),
+              maximumSize: const Size(32, 32),
+              padding: EdgeInsets.zero,
+              iconSize: 18,
+            );
             if (widget.isThinking) {
               return IconButton.filled(
                 onPressed: widget.onStop,
-                icon: const Icon(Icons.stop_rounded),
+                icon: const Icon(CupertinoIcons.stop_fill),
                 tooltip: '停止生成',
-                style: IconButton.styleFrom(
-                  backgroundColor: colorScheme.errorContainer,
-                  foregroundColor: colorScheme.onErrorContainer,
+                style: compact.copyWith(
+                  backgroundColor:
+                      WidgetStatePropertyAll(colorScheme.errorContainer),
+                  foregroundColor:
+                      WidgetStatePropertyAll(colorScheme.onErrorContainer),
                 ),
               );
             }
             return IconButton.filled(
               onPressed: canSend ? _send : null,
-              icon: const Icon(Icons.send_rounded),
+              icon: const Icon(CupertinoIcons.paperplane_fill),
               tooltip: '发送',
+              style: compact,
             );
           }),
         ],
@@ -196,27 +207,34 @@ class _MicButton extends StatelessWidget {
       // 录音中：红色方块图标，点击结束并识别发送
       return IconButton.filled(
         onPressed: onTap,
-        icon: const Icon(Icons.stop_rounded),
+        icon: const Icon(CupertinoIcons.stop_fill),
         tooltip: '结束录音并发送',
         style: IconButton.styleFrom(
+          minimumSize: const Size(32, 32),
+          maximumSize: const Size(32, 32),
+          padding: EdgeInsets.zero,
+          iconSize: 18,
           backgroundColor: colorScheme.errorContainer,
           foregroundColor: colorScheme.onErrorContainer,
         ),
       );
     }
 
-    // 空闲：浅底 + 主色麦克风图标（与发送按钮形成主次区分）
+    // 空闲：浅底 + 次要色麦克风图标（与主操作发送按钮形成主次区分）
     return IconButton.filled(
       onPressed: isDisabled ? null : onTap,
       icon: Icon(
-        Icons.mic_rounded,
-        size: 20,
+        CupertinoIcons.mic_fill,
+        size: 18,
         color: isDisabled
             ? colorScheme.onSurfaceVariant.withValues(alpha: 0.5)
             : colorScheme.onSurfaceVariant,
       ),
       tooltip: '点击开始语音输入',
       style: IconButton.styleFrom(
+        minimumSize: const Size(32, 32),
+        maximumSize: const Size(32, 32),
+        padding: EdgeInsets.zero,
         backgroundColor: colorScheme.surfaceContainerHighest,
       ),
     );

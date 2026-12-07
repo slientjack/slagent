@@ -29,6 +29,18 @@ class ApiConstants {
   /// 发送消息（SSE 流式）
   static const String chatStream = '/api/chat/stream';
 
+  /// 会话列表/创建（拼接工作区 id）
+  static String conversations(String workspaceId) =>
+      '/api/workspaces/$workspaceId/conversations';
+
+  /// 会话重命名/删除（拼接工作区 id 与会话 id）
+  static String conversationById(String workspaceId, String conversationId) =>
+      '/api/workspaces/$workspaceId/conversations/$conversationId';
+
+  /// 指定会话的历史消息
+  static String conversationMessages(String workspaceId, String conversationId) =>
+      '/api/workspaces/$workspaceId/conversations/$conversationId/messages';
+
   /// 待处理的权限请求（轮询）
   static const String permissionPending = '/api/permissions/pending';
 

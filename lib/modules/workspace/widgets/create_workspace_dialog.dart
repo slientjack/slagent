@@ -1,5 +1,6 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:get/get.dart';
 
 import '../../../../core/utils/validators.dart';
@@ -118,7 +119,7 @@ class _CreateWorkspaceDialogState extends State<CreateWorkspaceDialog> {
                 const SizedBox(width: 8),
                 OutlinedButton.icon(
                   onPressed: _pickDirectory,
-                  icon: const Icon(Icons.folder_open, size: 18),
+                  icon: const Icon(CupertinoIcons.folder, size: 18),
                   label: const Text('浏览目录'),
                 ),
               ],
